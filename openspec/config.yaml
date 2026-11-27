@@ -1,0 +1,37 @@
+# openspec/config.yaml
+# 由 /opsx:init 自动生成。可手动编辑以调整约束注入内容。
+# context 和 rules 在所有 OpenSpec artifact 生成步骤中作为约束条件注入，
+# 不是模板内容，不得直接复制到 artifact 输出文件中。
+
+schema: spec-driven
+
+context: |
+  Tech stack: Node.js >= 22.18 原生 TypeScript ESM；无构建步骤、无第三方运行时依赖（仅 devDependencies: typescript / @types/node）；node:http / node:https / node:tls、原生 fetch、自建 CONNECT 隧道
+  Package manager: npm（package-lock.json）
+  Architecture: 分层单向依赖 —— src/index.ts → server.ts（路由 / 在途上限 / keep-alive / usage 上下文）→ 三个协议 handler → cc-request.ts（CC 信封构建 + 转发）→ upstream-client.ts（传输层）；OpenAI Chat 请求形态是三种协议的公共中间语言
+  Source layout: src/（28 个 .ts 模块）；src/chat/（handler + translator）、src/anthropic/（convert + handler + stream）、src/responses/（convert + handler + stream）、src/webui/（零依赖原生 JS 静态页 + routes.ts）；test/（node:test）
+  Test framework: Node 内置 node:test（npm test = node --test test/*.test.ts）
+  Target platform: Linux / macOS 服务端；Docker 部署基线 node:24-alpine
+  Type checking: tsc --noEmit；strict + erasableSyntaxOnly + verbatimModuleSyntax，相对导入必须带 .ts 扩展名
+
+rules:
+  specs:
+    - 需求必须写清下游协议面（OpenAI Chat / Anthropic Messages / OpenAI Responses）的差异，以及 CC NDJSON 上游事件到该协议的映射，不能只写「转发」
+    - 截断与失败语义必须显式定义：无 finish 事件 / provider 报连接失败 → 可重试 502 + retry_after；禁止描述成补 finish_reason: stop 或返回 200 空响应
+    - 涉及 token 口径时必须指明 CC 的 inputTokens 含缓存命中部分：Anthropic 面经 anthropicInputTokens() 换算，Responses 面直接沿用
+    - 涉及设备身份 / 指纹 / session / threadId 的需求，必须写明对上游可观测性的影响，并明确是否改变指纹派生（换身份只允许通过 CC_FINGERPRINT_SALT）
+    - 配置类需求必须区分两类开关：ProxyConfig 字段（config.json + 环境变量，环境变量优先）与纯环境变量数值上限（模块顶层求值）
+    - 新增协议入口必须同时覆盖流式与非流式两条路径、错误映射与 usage 记录
+  tasks:
+    - 每个任务必须可验证：列出命令（npm run typecheck / npm test / 启动服务实际打请求或指向 mock 上游）
+    - 行为变更任务必须包含「复现 → 修复 → 复现通过」步骤，不能只跑单测
+    - 修改 config.ts / metrics.ts / version.ts 等顶层求值模块时，须注明测试是否需要子进程隔离环境变量
+    - 涉及 src/webui/ 的任务须说明 adminToken 鉴权路径，并确认 token 只走请求头、不进 URL
+    - 任务按模块拆分并标注依赖顺序；≥5 步或多文件协同的改动不得合并为单条
+  design:
+    - 依赖方向必须单向（协议层 → cc-request → upstream-client）；横切模块不得反向 import 协议 handler
+    - 禁止引入运行时 npm 依赖；新能力用 Node 内置模块实现
+    - 流式响应必须 await waitDrain(res)；一旦向下游写出字节即不可重试，且 attemptLoop 目前仅存在于 chat/handler.ts
+    - 请求体转发前存在 5~6 份副本；新增字段或嵌套层级前须评估内存放大（默认 100MB 体 → 单请求最坏约 550MB）
+    - 不得在会被纯函数测试 import 的模块中静态 import version.ts（顶层 24h setInterval 会导致 node:test 进程不退出）
+    - 日志只允许 keyPrefix（前 8 位）与脱敏代理地址；禁止完整 apiKey / 代理口令
