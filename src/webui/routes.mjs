@@ -24,18 +24,19 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function providedToken(req, url) {
+function providedToken(req) {
   const header = req.headers['x-admin-token'];
   if (typeof header === 'string' && header) return header;
   const auth = req.headers['authorization'];
   if (typeof auth === 'string' && auth.startsWith('Bearer ')) return auth.slice(7);
-  return url.searchParams.get('token') || '';
+  // 凭证只走请求头：出现在 URL 里会落进浏览器历史、反向代理 access log 与 Referer
+  return '';
 }
 
 /** adminToken 留空时放行（与现有代理无本地鉴权一致）。 */
-function isAuthorized(req, url) {
+function isAuthorized(req) {
   if (!CFG.adminToken) return true;
-  return safeEqual(providedToken(req, url), CFG.adminToken);
+  return safeEqual(providedToken(req), CFG.adminToken);
 }
 
 async function serveStatic(res, [file, type]) {
@@ -64,7 +65,7 @@ function parseFilters(url) {
 function unauthorized(res) {
   sendJSON(res, 401, {
     error: {
-      message: 'admin token required: pass x-admin-token header, Authorization: Bearer <token>, or ?token=<token>',
+      message: 'admin token required: pass x-admin-token header or Authorization: Bearer <token>',
       type: 'authentication_error',
     },
   });
@@ -81,7 +82,7 @@ export async function handleWebUiRoute(req, res, url) {
   if (staticEntry) {
     // 静态资源本身不含数据；但页面入口需要 token，避免把可操作的 UI 直接暴露出去
     if (pathname === '/ui' || pathname === '/ui/') {
-      if (!isAuthorized(req, url)) { unauthorized(res); return true; }
+      if (!isAuthorized(req)) { unauthorized(res); return true; }
     }
     if (req.method !== 'GET') { sendJSON(res, 405, { error: { message: 'Method not allowed', type: 'invalid_request_error' } }); return true; }
     await serveStatic(res, staticEntry);
@@ -89,7 +90,7 @@ export async function handleWebUiRoute(req, res, url) {
   }
 
   if (pathname === '/api/admin/usage/summary') {
-    if (!isAuthorized(req, url)) { unauthorized(res); return true; }
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
     const filters = parseFilters(url);
     sendJSON(res, 200, {
       ...summarizeByKey({ since: filters.since }),
@@ -99,7 +100,7 @@ export async function handleWebUiRoute(req, res, url) {
   }
 
   if (pathname === '/api/admin/usage/records') {
-    if (!isAuthorized(req, url)) { unauthorized(res); return true; }
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
     sendJSON(res, 200, { ...queryRecords(parseFilters(url)), maxRecords: getMaxRecords(), recordCount: getRecordCount() });
     return true;
   }

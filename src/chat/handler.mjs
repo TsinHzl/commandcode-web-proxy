@@ -140,6 +140,8 @@ export async function handleChatCompletions(req, res) {
   abortController = new AbortController();
   bytesReceived = 0; lastCcEvent = ''; keepaliveCount = 0; fullText = '';
   reader = null; translator = null; upstreamError = null; delivered = false;
+  // 重试会重新走一遍：清掉上一次尝试写入的失败标记，避免被重试救回后仍记成 failed
+  if (req.ctx) { req.ctx.outcome = 'ok'; req.ctx.error = ''; }
 
   try {
     // 首次初始化（fingerprint + lifecycle）
@@ -222,6 +224,7 @@ export async function handleChatCompletions(req, res) {
             }
           }
           if (translator.upstreamError) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = translator.upstreamError.body?.error?.message || 'upstream error'; }
             if (!started) {
               sendJSON(res, translator.upstreamError.status, translator.upstreamError.body);
               return;
@@ -240,6 +243,7 @@ export async function handleChatCompletions(req, res) {
               await rewindAttempt('Upstream stream ended incomplete before first byte - retrying', { reason: detail });
               continue attemptLoop;
             }
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = detail; }
             log('warn', 'Upstream stream incomplete', { path: '/v1/chat/completions', reason: detail });
             const err = incompleteUpstreamError(detail);
             try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
@@ -247,6 +251,7 @@ export async function handleChatCompletions(req, res) {
             try { res.write(`data: ${JSON.stringify(err.body)}\n\n`); } catch {}
           // 输出 token 为 0 时记为错误，避免下游异常计费
           } else if (translator.outputTokens === 0) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
             try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
             if (!started) {
               sendJSON(res, 429, { error: { message: 'Empty response from upstream (zero output tokens)', type: 'rate_limit_error' }, retry_after: 10 });
@@ -288,6 +293,7 @@ export async function handleChatCompletions(req, res) {
           });
           try { reader.cancel().catch(() => {}); } catch {}
           try { abortController.abort(); } catch {} // 打断 CC 上游，避免浪费 token
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'stream idle timeout'; }
           runtimeState.consecutiveTimeouts++;
           const timeoutMsg = runtimeState.consecutiveTimeouts >= TIMEOUT_REDUCE_CONTEXT_THRESHOLD
             ? 'Response timeout - try reducing context length (summarize earlier messages)'
@@ -322,6 +328,7 @@ export async function handleChatCompletions(req, res) {
             return;
           }
           log('error', 'Stream error', { message: e.message });
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
           try { abortController.abort(); } catch {} // 打断 CC 上游
           if (!started) {
             sendJSON(res, 502, { error: { message: `Upstream error: ${e.message}`, type: 'proxy_error', input_tokens: 0 }, retry_after: 10 });
@@ -427,6 +434,7 @@ export async function handleChatCompletions(req, res) {
       processLines();
 
       if (upstreamError) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = upstreamError.body?.error?.message || 'upstream error'; }
         sendJSON(res, upstreamError.status, upstreamError.body);
         return;
       }
@@ -434,6 +442,7 @@ export async function handleChatCompletions(req, res) {
       // 上游没有正常走完 finish —— 对齐 CLI 按可重试 502 处理，不谎报成功
       const incomplete = incompleteUpstreamDetail(sawFinish, finishReason);
       if (incomplete) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = incomplete; }
         // 尚未向下游写过任何字节（非流式此时 headers 还没发）→ 与传输层闪断同等对待，先重试
         if (!aborted && !upstreamError && attempt <= UPSTREAM_RETRY_MAX) {
           await rewindAttempt('Upstream stream ended incomplete before first byte - retrying', { reason: incomplete });
@@ -448,6 +457,7 @@ export async function handleChatCompletions(req, res) {
 
       // 输出 token 为 0 时记为错误，避免下游异常计费
       if ((usage?.outputTokens ?? 0) === 0) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
         try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
         sendJSON(res, 429, { error: { message: 'Empty response from upstream (zero output tokens)', type: 'rate_limit_error' }, retry_after: 10 });
         return;
@@ -498,6 +508,7 @@ export async function handleChatCompletions(req, res) {
       });
       return; // 下游已断连：不再重试（res 已关闭）
     } else if (e.message === 'STREAM_IDLE_TIMEOUT') {
+      if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'stream idle timeout'; }
       log('warn', 'Stream idle timeout', {
         path: '/v1/chat/completions',
         model,
@@ -537,6 +548,7 @@ export async function handleChatCompletions(req, res) {
         return;
       }
       log('error', 'Upstream error', { message: e.message });
+      if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
       try { abortController.abort(); } catch {} // 打断 CC 上游
       sendJSON(res, 502, { error: { message: `Upstream error: ${e.message}`, type: 'proxy_error', input_tokens: 0 }, retry_after: 10 });
       return;

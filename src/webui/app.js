@@ -17,13 +17,11 @@
   // ── token 处理 ─────────────────────────────────────
   function token() { return sessionStorage.getItem(TOKEN_KEY) || ''; }
 
+  // 凭证只经页面输入框写入 sessionStorage；不从 URL 读取 ——
+  // ?token= 会留在浏览器历史与反向代理访问日志里，等同把管理令牌写进明文日志。
   function initToken() {
-    const url = new URL(location.href);
-    const t = url.searchParams.get('token');
-    if (!t) return;
-    sessionStorage.setItem(TOKEN_KEY, t);
-    url.searchParams.delete('token');
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
+    const input = $('token-input');
+    if (input && token()) input.placeholder = 'adminToken（已保存，可覆盖）';
   }
 
   function showAuth() {
@@ -43,6 +41,9 @@
     const res = await fetch(path + (q ? `?${q}` : ''), { headers });
     if (res.status === 401) { showAuth(); throw new Error('需要 adminToken'); }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // 鉴权通过后收起输入条：否则它会一直占着页面顶部（见 styles.css 的 [hidden] 规则）
+    const authBar = $('auth-bar');
+    if (authBar) authBar.hidden = true;
     return res.json();
   }
 
@@ -97,6 +98,8 @@
   function setStatus(text) { $('status-line').textContent = text; }
 
   // ── 路由 ───────────────────────────────────────────
+  // 路由只负责 view 与 hash 里携带的 key，不碰过滤条件与分页：
+  // 过滤器与分页按钮都只改 state，若在这里重置 offset / 清空 key，翻页与筛选会立刻被覆盖。
   function parseRoute() {
     const raw = location.hash.replace(/^#\/?/, '');
     const parts = raw.split('/').filter(Boolean).map((p) => {
@@ -107,12 +110,11 @@
       state.key = parts.slice(1).join('/');
     } else if (parts[0] === 'keys') {
       state.view = 'keys';
-      state.key = '';
     } else {
+      // 点「使用日志」tab（#/logs）= 回到全量视图；下拉筛选不走路由，因此不会误清
       state.view = 'logs';
       state.key = '';
     }
-    state.offset = 0;
   }
 
   function syncTabs() {
@@ -121,8 +123,7 @@
     });
   }
 
-  async function route() {
-    parseRoute();
+  async function renderCurrentView() {
     syncTabs();
     stopAuto();
     try {
@@ -135,11 +136,18 @@
     if (state.view === 'logs' && state.auto) startAuto();
   }
 
+  /** hash 真正变化（含首次进入、钻取跳转）才重置分页。 */
+  async function onHashChange() {
+    parseRoute();
+    state.offset = 0;
+    await renderCurrentView();
+  }
+
   // ── 使用日志页 ─────────────────────────────────────
   function buildFilters(keys) {
     const keySelect = el('select', {
       id: 'f-key',
-      onchange: (e) => { state.key = e.target.value; state.offset = 0; route(); },
+      onchange: (e) => { state.key = e.target.value; state.offset = 0; refreshLogData().catch(showError); },
     },
       el('option', { value: '', text: '全部 Key' }),
       ...keys.map((k) => el('option', { value: k, text: k, selected: k === state.key })),
@@ -147,7 +155,7 @@
 
     const outcomeSelect = el('select', {
       id: 'f-outcome',
-      onchange: (e) => { state.outcome = e.target.value; state.offset = 0; route(); },
+      onchange: (e) => { state.outcome = e.target.value; state.offset = 0; refreshLogData().catch(showError); },
     },
       el('option', { value: '', text: '全部结果' }),
       el('option', { value: 'ok', text: '成功', selected: state.outcome === 'ok' }),
@@ -157,14 +165,14 @@
 
     const modelInput = el('input', {
       id: 'f-model', type: 'text', placeholder: '模型名（精确匹配）', value: state.model,
-      onchange: (e) => { state.model = e.target.value.trim(); state.offset = 0; route(); },
+      onchange: (e) => { state.model = e.target.value.trim(); state.offset = 0; refreshLogData().catch(showError); },
     });
 
     const sinceInput = el('input', {
       id: 'f-since', type: 'datetime-local', value: state.since,
       onchange: (e) => {
         state.since = e.target.value ? new Date(e.target.value).toISOString() : '';
-        state.offset = 0; route();
+        state.offset = 0; refreshLogData().catch(showError);
       },
     });
 
@@ -210,6 +218,10 @@
   }
 
   function pager(total) {
+    // 过滤后总数变小可能让 offset 越界：回落到最后一页，避免出现「当前 101-5」
+    if (total > 0 && state.offset >= total) {
+      state.offset = Math.max(0, Math.floor((total - 1) / state.limit) * state.limit);
+    }
     const from = total ? state.offset + 1 : 0;
     const to = Math.min(state.offset + state.limit, total);
     return el('div', { class: 'pager' },
@@ -217,14 +229,69 @@
       el('span', { class: 'btns' },
         el('button', {
           type: 'button', disabled: state.offset <= 0, text: '上一页',
-          onclick: () => { state.offset = Math.max(0, state.offset - state.limit); route(); },
+          onclick: () => { state.offset = Math.max(0, state.offset - state.limit); refreshLogData().catch(showError); },
         }),
         el('button', {
           type: 'button', disabled: to >= total, text: '下一页',
-          onclick: () => { state.offset += state.limit; route(); },
+          onclick: () => { state.offset += state.limit; refreshLogData().catch(showError); },
         }),
       ),
     );
+  }
+
+  function renderLogZone(zone, data) {
+    zone.replaceChildren(
+      data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }),
+      pager(data.total),
+    );
+  }
+
+  /** 过滤提示条：仅在按 key 过滤时出现。 */
+  function filterChipNode() {
+    if (!state.key) return null;
+    return el('div', { class: 'filter-chip', id: 'filter-chip' },
+      `当前过滤：${state.key}`,
+      el('button', {
+        type: 'button', text: '✕ 清除',
+        onclick: () => {
+          state.key = ''; state.offset = 0;
+          if (location.hash === '#/logs') renderCurrentView(); else location.hash = '#/logs';
+        },
+      }),
+    );
+  }
+
+  /** 让过滤提示条与 state.key 保持一致（下拉改选 key 后数据区刷新，提示条也要跟着变）。 */
+  function syncFilterChip() {
+    const old = $('filter-chip');
+    const next = filterChipNode();
+    if (old && next) { old.replaceWith(next); return; }
+    if (old) { old.remove(); return; }
+    if (next) {
+      const zone = $('log-zone');
+      if (zone) zone.before(next);
+    }
+  }
+
+  // 请求世代号：后发请求的结果才允许落地，避免连点筛选时旧响应覆盖新结果
+  let reqSeq = 0;
+
+  /**
+   * 只刷新数据区（表格 + 分页），不重建过滤栏 ——
+   * 自动刷新若整体重建 DOM，用户正在输入的模型名会被清空、焦点也会丢失。
+   */
+  async function refreshLogData() {
+    const gen = ++reqSeq;
+    const data = await api('/api/admin/usage/records', {
+      key: state.key, outcome: state.outcome, model: state.model,
+      since: state.since, limit: state.limit, offset: state.offset,
+    });
+    if (gen !== reqSeq) return;   // 期间已有更新的请求发出，丢弃本次结果
+    const zone = $('log-zone');
+    if (!zone) return;            // 已切到其它页面
+    renderLogZone(zone, data);
+    syncFilterChip();
+    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`);
   }
 
   async function renderLogsPage() {
@@ -237,14 +304,11 @@
     });
 
     const parts = [buildFilters(keys)];
-    if (state.key) {
-      parts.push(el('div', { class: 'filter-chip' },
-        `当前过滤：${state.key}`,
-        el('button', { type: 'button', text: '✕ 清除', onclick: () => { state.key = ''; state.offset = 0; location.hash = '#/logs'; } }),
-      ));
-    }
-    parts.push(data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }));
-    parts.push(pager(data.total));
+    const chip = filterChipNode();
+    if (chip) parts.push(chip);
+    const zone = el('div', { id: 'log-zone' });
+    renderLogZone(zone, data);
+    parts.push(zone);
     view.replaceChildren(...parts);
     setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`);
   }
@@ -305,7 +369,7 @@
     state.timer = setInterval(() => {
       if (document.hidden) return;
       if (state.view !== 'logs') return;
-      renderLogsPage().catch(showError);
+      refreshLogData().catch(showError);
     }, AUTO_REFRESH_MS);
   }
 
@@ -316,18 +380,22 @@
   // ── 启动 ───────────────────────────────────────────
   function boot() {
     initToken();
-    $('refresh-btn').addEventListener('click', () => route());
+    $('refresh-btn').addEventListener('click', () => renderCurrentView());
     $('token-save').addEventListener('click', () => {
       const v = $('token-input').value.trim();
       if (v) sessionStorage.setItem(TOKEN_KEY, v);
       else sessionStorage.removeItem(TOKEN_KEY);
       $('token-input').value = '';
-      route();
+      renderCurrentView();
     });
-    window.addEventListener('hashchange', () => { route(); });
+    window.addEventListener('hashchange', onHashChange);
     $('foot-note').textContent = '数据保存在进程内存中，重启后清空；记录仅包含元数据与 token 统计。';
-    if (!location.hash) location.hash = '#/logs';
-    route();
+    // 首次进入无 hash 时补上 #/logs（会触发 hashchange 完成首次渲染），否则直接渲染当前 hash
+    if (!location.hash) {
+      location.hash = '#/logs';
+    } else {
+      onHashChange();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', boot);

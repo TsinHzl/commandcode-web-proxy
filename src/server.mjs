@@ -35,13 +35,12 @@ function handleHealth(req, res) {
   res.end('OK');
 }
 
-// 使用日志只记录业务与未知路径；探活、UI 静态资源、统计 API 自身产生的请求不入库
-// （否则 UI 的轮询会不断把自身写进日志，形成自我污染）。
+// 白名单法：只记录真实业务端点。排除法会让公网扫描流量（/wp-admin、/.env、/favicon.ico 等）
+// 迅速填满环形缓冲并淘汰真实记录，同时把扫描器 IP/UA 写进统计。
+// /health、/ui*、/api/admin/* 自然不在白名单内，也避免 UI 轮询自我污染。
+const RECORDED_PREFIXES = ['/v1/'];
 function shouldRecordUsage(pathname) {
-  if (pathname === '/health' || pathname === '/') return false;
-  if (pathname.startsWith('/ui')) return false;
-  if (pathname.startsWith('/api/admin/')) return false;
-  return true;
+  return RECORDED_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
 function clientIpOf(req) {
@@ -74,6 +73,8 @@ function attachUsageContext(req, res, pathname) {
     if (recorded) return;
     recorded = true;
     const aborted = event === 'close' && !res.writableEnded;
+    // 流式响应一旦发出 200 头，后续上游失败只体现在 SSE body 里，statusCode 仍是 200；
+    // 这类失败由 handler 显式写入 ctx.outcome（见各 handler 的 failed 分支），否则会被统计成成功。
     const outcome = aborted ? 'client_aborted'
       : (ctx.outcome === 'failed' || res.statusCode >= 400 ? 'failed' : 'ok');
     const u = ctx.usageRef || {};
@@ -233,7 +234,7 @@ server.listen(CFG.port, CFG.host, () => {
   }
   log('info', 'Usage UI available', {
     url: `http://${CFG.host === '0.0.0.0' ? '127.0.0.1' : CFG.host}:${CFG.port}/ui`,
-    adminAuth: CFG.adminToken ? 'enabled (x-admin-token or ?token=)' : 'disabled (adminToken empty)',
+    adminAuth: CFG.adminToken ? 'enabled (x-admin-token / Authorization: Bearer)' : 'disabled (adminToken empty)',
     maxRecords: getMaxRecords(),
     estMemoryMB: +((getMaxRecords() * 300) / 1048576).toFixed(2),
   });

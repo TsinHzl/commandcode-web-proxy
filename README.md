@@ -1,2 +1,69 @@
 # commandcode-web-proxy
-commandcode proxy for web
+
+Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方依赖（Node.js >= 18 原生 ESM）。
+
+## 快速开始
+
+```bash
+./start.sh      # 后台启动（已在运行会先停止再启动）
+./stop.sh       # 停止
+```
+
+或直接运行：`npm start`（等价于 `node src/index.mjs`）。
+
+## 接口
+
+| 路径 | 说明 |
+|---|---|
+| `POST /v1/chat/completions` | OpenAI Chat Completions |
+| `POST /v1/messages` | Anthropic Messages |
+| `POST /v1/responses` | OpenAI Responses |
+| `GET /v1/models` | 模型列表 |
+| `GET /health` | 探活 |
+
+API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-key: <key>`。
+
+## Web UI
+
+启动后访问 `http://<host>:<port>/ui`（默认 `http://127.0.0.1:3050/ui`）：
+
+- **使用日志**：按时间倒序列出每次请求的 key、端点、模型、状态、结果、token、耗时，支持按 key / 结果 / 模型 / 起始时间过滤，分页与自动刷新
+- **API Key 统计**：按 key 聚合请求数、成功率、输入 / 输出 / 缓存 token、平均耗时、最后活跃时间与模型分布；点击任意一行钻取该 key 的使用日志
+
+数据保存在进程内存中，重启即清空；只记录元数据与 token 统计，不保存请求 / 响应正文。
+
+## 配置
+
+配置来源优先级：环境变量 > `config.json` > 内置默认值。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `PORT` / `HOST` | `3050` / `0.0.0.0` | 监听地址 |
+| `CC_API_BASE` | `https://api.commandcode.ai` | 上游地址 |
+| `CC_ADMIN_TOKEN` / `adminToken` | `''` | Web UI 与 `/api/admin/usage/*` 的访问令牌；留空 = 不鉴权。监听 `0.0.0.0` 时建议设置 |
+| `CC_USAGE_MAX_RECORDS` / `usageMaxRecords` | `5000` | 使用日志环形缓冲上限（条），最大 1,000,000；约 300B/条，仅占进程内存 |
+| `CC_UPSTREAM_PROXY` / `upstreamProxy` | `''` | 上游 HTTP 代理，如 `http://127.0.0.1:7890` |
+| `CC_MAX_BODY_MB` | `100` | 单请求体上限（MB） |
+| `CC_MAX_INFLIGHT` | `0`（不限） | 进程内并发上限，超限返回 503 |
+| `CC_STREAM_IDLE_MS` / `CC_NONSTREAM_IDLE_MS` | `30000` / `90000` | 上游读空闲超时（毫秒） |
+| `CC_UPSTREAM_RETRY_MAX` | `2` | 未吐字前的上游闪断重试次数，`0` 关闭 |
+| `CC_CLI_MODE` / `CC_CLI_SESSION_MODE` | `agent` / `interactive` | 信封与 lifecycle 上报的模式 |
+| `CC_FINGERPRINT_SALT` | `''` | 更换设备指纹派生盐（成批换设备身份） |
+| `CC_DEVICE_PROJECT_DIR` | `''` | 伪造的项目目录 |
+| `CC_EMPTY_SYSTEM_PLACEHOLDER` | `true` | 无 system prompt 时发空格占位 |
+| `CC_KEEPALIVE_TIMEOUT_MS` | `65000` | keep-alive 空闲超时（反代侧须小于此值） |
+
+设置 `adminToken` 后，UI 页面与统计 API 需携带 `x-admin-token: <token>` 或 `Authorization: Bearer <token>`；
+页面首次打开时在顶部输入框填入令牌即可（保存在 sessionStorage，仅当前标签页有效）。
+
+## 开发
+
+```bash
+npm test        # node --test test/*.test.mjs
+npm run dev     # 文件变更自动重启
+```
+
+## 部署
+
+- `Dockerfile` / `docker-compose.yml`：`docker compose up -d`
+- 反向代理后面部署时，反代的 `keepalive_timeout` 必须小于本服务的 `CC_KEEPALIVE_TIMEOUT_MS`（默认 65s）

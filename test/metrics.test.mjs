@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// usageMaxRecords 在模块加载时一次性求值，必须在 import 之前注入环境变量。
+// 取值需大于其余用例写入的记录数，淘汰行为由专门的用例验证。
+process.env.CC_USAGE_MAX_RECORDS = '10';
+const { recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords } =
+  await import('../src/metrics.mjs');
+
+test('环形缓冲达到上限后淘汰最旧记录', () => {
+  resetUsage();
+  assert.equal(getMaxRecords(), 10);
+  for (let i = 1; i <= 12; i++) {
+    recordUsage({ key: `k${i}`, endpoint: '/v1/x', status: 200, outcome: 'ok' });
+  }
+  const { records, total } = queryRecords({ limit: 100 });
+  assert.equal(total, 10);
+  assert.equal(records[0].key, 'k12');  // 最新在前
+  assert.equal(records[9].key, 'k3');   // k1、k2 已被淘汰
+});
+
+test('maskApiKey 不泄露完整 key（含短 key）', () => {
+  assert.equal(maskApiKey('user_abcdefghijklmnop'), 'user_abcdefg…mnop');
+  assert.equal(maskApiKey(''), '(anonymous)');
+  assert.equal(maskApiKey(null), '(anonymous)');
+  // 短 key 同样掩码：自建 / 测试 key 不得以明文出现在 UI 与统计 API
+  assert.equal(maskApiKey('short_key'), 'sho…key');
+  assert.equal(maskApiKey('abc'), '…');
+});
+
+test('summarizeByKey 区分 ok / failed / aborted 并累计 token', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, inputTokens: 10, outputTokens: 5, cachedTokens: 2, durationMs: 100, model: 'm1' });
+  recordUsage({ key: 'k', outcome: 'failed', status: 500, model: 'm1' });
+  recordUsage({ key: 'k', outcome: 'client_aborted', status: 200, model: 'm2' });
+  const s = summarizeByKey();
+  const k = s.keys.find((x) => x.key === 'k');
+  assert.equal(k.requests, 3);
+  assert.equal(k.ok, 1);
+  assert.equal(k.failed, 1);
+  assert.equal(k.aborted, 1);
+  assert.equal(k.inputTokens, 10);
+  assert.equal(k.outputTokens, 5);
+  assert.equal(k.cachedTokens, 2);
+  assert.equal(k.avgDurationMs, 33); // 100ms / 3 条
+  assert.equal(k.byModel.length, 2);
+  assert.equal(s.totals.requests, 3);
+});
+
+test('queryRecords 支持过滤与分页', () => {
+  resetUsage();
+  for (let i = 0; i < 5; i++) {
+    recordUsage({ key: i < 3 ? 'k1' : 'k2', endpoint: '/v1/chat/completions', status: 200, outcome: 'ok', model: 'm' });
+  }
+  assert.equal(queryRecords({ key: 'k1' }).total, 3);
+  assert.equal(queryRecords({ key: 'k2' }).total, 2);
+  const page = queryRecords({ limit: 2, offset: 2 });
+  assert.equal(page.total, 5);
+  assert.equal(page.records.length, 2);
+  assert.equal(page.offset, 2);
+  assert.equal(queryRecords({ outcome: 'failed' }).total, 0);
+  // 越界 offset 返回空页但 total 仍准确
+  const beyond = queryRecords({ limit: 2, offset: 99 });
+  assert.equal(beyond.total, 5);
+  assert.equal(beyond.records.length, 0);
+});
+
+test('records 为不可变对象', () => {
+  resetUsage();
+  const rec = recordUsage({ key: 'k', status: 200, outcome: 'ok' });
+  assert.throws(() => { rec.key = 'x'; }, TypeError);
+});

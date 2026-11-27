@@ -28,6 +28,10 @@
 
 * { box-sizing: border-box; }
 
+/* 作者样式里的 display:flex 会盖掉 UA 样式表的 [hidden] { display: none }，
+   这里显式提权，保证 hidden 属性对所有组件都生效 */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);

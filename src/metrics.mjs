@@ -25,7 +25,9 @@ let nextId = 1;
  */
 export function maskApiKey(apiKey) {
   if (!apiKey) return '(anonymous)';
-  if (apiKey.length <= 16) return apiKey;
+  // 短 key 也必须掩码：完整回显会让自建 / 测试 key 以明文进入 UI 与统计 API
+  if (apiKey.length <= 6) return '…';
+  if (apiKey.length <= 16) return `${apiKey.slice(0, 3)}…${apiKey.slice(-3)}`;
   return `${apiKey.slice(0, 12)}…${apiKey.slice(-4)}`;
 }
 
@@ -115,14 +117,15 @@ function matches(rec, f) {
 export function queryRecords(filters = {}) {
   const limit = clampInt(filters.limit, 100, 1, 1000);
   const offset = clampInt(filters.offset, 0, 0, Number.MAX_SAFE_INTEGER);
-  const matched = [];
-  forEachNewestFirst((rec) => { if (matches(rec, filters)) matched.push(rec); });
-  return {
-    total: matched.length,
-    limit,
-    offset,
-    records: matched.slice(offset, offset + limit),
-  };
+  // 单遍遍历：只保留当前页，不物化全部匹配项（上限可配到 1,000,000 条）
+  const records = [];
+  let total = 0;
+  forEachNewestFirst((rec) => {
+    if (!matches(rec, filters)) return;
+    if (total >= offset && records.length < limit) records.push(rec);
+    total++;
+  });
+  return { total, limit, offset, records };
 }
 
 function clampInt(v, fallback, min, max) {

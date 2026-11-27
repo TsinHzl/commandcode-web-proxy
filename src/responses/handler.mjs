@@ -163,6 +163,7 @@ export async function handleResponses(req, res) {
             if (evts) await writeEvents(evts);
           }
           if (translator.upstreamError) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = translator.upstreamError.body?.error?.message || 'upstream error'; }
             if (!started) {
               sendResponsesError(res, translator.upstreamError.status,
                 translator.upstreamError.body.error.type, translator.upstreamError.body.error.message,
@@ -172,6 +173,7 @@ export async function handleResponses(req, res) {
             const failed = translator.fail(translator.upstreamError.body.error.message);
             if (failed.length) await writeEvents(failed);
           } else if (translator.outputTokens === 0 && !translator.hasOutput) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
             try { if (!abortController.signal.aborted) abortController.abort(); } catch (e2) {}
             if (!started) {
               sendResponsesError(res, 429, 'rate_limit_error',
@@ -198,6 +200,7 @@ export async function handleResponses(req, res) {
         if (aborted) {
           try { reader.cancel().catch(() => {}); } catch (e2) {}
         } else if (e.message === 'STREAM_IDLE_TIMEOUT') {
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'stream idle timeout'; }
           log('warn', 'Stream idle timeout', {
             path: '/v1/responses', model, streaming: true, timeoutMs: STREAM_IDLE_TIMEOUT_MS,
             elapsedMs: Date.now() - startTime, bytesReceived, lastCcEvent: lastCcEvent || '(none)',
@@ -213,6 +216,7 @@ export async function handleResponses(req, res) {
           }
         } else {
           log('error', 'Stream error', { message: e.message, path: '/v1/responses' });
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
           try { abortController.abort(); } catch (e2) {}
           if (!started) {
             sendResponsesError(res, 502, 'proxy_error', 'Upstream error: ' + e.message, 10);
@@ -315,6 +319,7 @@ export async function handleResponses(req, res) {
       processLines();
 
       if (upstreamError) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = upstreamError.body?.error?.message || 'upstream error'; }
         sendResponsesError(res, upstreamError.status, upstreamError.body.error.type,
           upstreamError.body.error.message, upstreamError.body.retry_after);
         return;
@@ -324,6 +329,7 @@ export async function handleResponses(req, res) {
       {
         const incomplete = incompleteUpstreamDetail(sawFinish, finishReason);
         if (incomplete) {
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = incomplete; }
           log('warn', 'Upstream stream incomplete', { path: '/v1/responses', reason: incomplete });
           const err = incompleteUpstreamError(incomplete);
           try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
@@ -333,6 +339,7 @@ export async function handleResponses(req, res) {
       }
 
       if (!fullText && !thinkingText && !toolCalls.length) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
         try { if (!abortController.signal.aborted) abortController.abort(); } catch (e2) {}
         sendResponsesError(res, 429, 'rate_limit_error',
           'Empty response from upstream (zero output tokens)', 10);
@@ -347,6 +354,7 @@ export async function handleResponses(req, res) {
     }
   } catch (e) {
     if (e.name === 'AbortError' || e.code === 'ABORT_ERR') return;
+    if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
     log('error', 'Responses handler error', { message: e.message });
     if (!res.headersSent) {
       sendResponsesError(res, 502, 'proxy_error', 'Upstream error: ' + e.message, 10);

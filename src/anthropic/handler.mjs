@@ -149,6 +149,7 @@ export async function handleMessages(req, res) {
         if (!aborted) {
           runtimeState.consecutiveTimeouts = 0;
           if (ctx.upstreamError) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = ctx.upstreamError.body?.error?.message || 'upstream error'; }
             if (!started) {
               sendAnthropicError(
                 res,
@@ -159,6 +160,7 @@ export async function handleMessages(req, res) {
             }
             // started 时 error 事件已在循环中经 SSE 下发，按规范 error 事件即终结
           } else if (ctx.outputTokens === 0) {
+            if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
             try { abortController.abort(); } catch {}
             if (!started) {
               sendAnthropicError(res, 429, 'rate_limit_error', 'Empty response from upstream (zero output tokens)', 10);
@@ -187,6 +189,7 @@ export async function handleMessages(req, res) {
             cachedInputTokens: ctx.cachedInputTokens,
           });
           try { abortController.abort(); } catch {} // 打断 CC 上游
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'stream idle timeout'; }
           if (!started) {
             runtimeState.consecutiveTimeouts++;
             const timeoutMsg = runtimeState.consecutiveTimeouts >= TIMEOUT_REDUCE_CONTEXT_THRESHOLD
@@ -205,6 +208,7 @@ export async function handleMessages(req, res) {
           }
         } else {
           log('error', 'Anthropic stream error', { message: e.message });
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
           try { abortController.abort(); } catch {} // 打断 CC 上游
           if (!started) {
             sendAnthropicError(res, 502, 'proxy_error', `Upstream error: ${e.message}`, 10);
@@ -308,6 +312,7 @@ export async function handleMessages(req, res) {
       processLines();
 
       if (upstreamError) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = upstreamError.body?.error?.message || 'upstream error'; }
         sendAnthropicError(res, upstreamError.status, upstreamError.body.error.type, upstreamError.body.error.message);
         return;
       }
@@ -316,6 +321,7 @@ export async function handleMessages(req, res) {
       {
         const incomplete = incompleteUpstreamDetail(sawFinish, finishReason);
         if (incomplete) {
+          if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = incomplete; }
           log('warn', 'Upstream stream incomplete', { path: '/v1/messages', reason: incomplete });
           const err = incompleteUpstreamError(incomplete);
           try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
@@ -327,6 +333,7 @@ export async function handleMessages(req, res) {
       // 零输出判定改为按实际内容：上游偶发不回 totalUsage 时，旧逻辑（usage?.outputTokens ?? 0 === 0）
       // 会把有完整文本的响应误杀成 429
       if (!fullText && !thinkingText && !toolCalls) {
+        if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'zero output tokens'; }
         try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
         sendAnthropicError(res, 429, 'rate_limit_error', 'Empty response from upstream (zero output tokens)', 10);
         return;
@@ -344,6 +351,7 @@ export async function handleMessages(req, res) {
         messageId,
       });
     } else if (e.message === 'STREAM_IDLE_TIMEOUT') {
+      if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = 'stream idle timeout'; }
       log('warn', 'Stream idle timeout', {
         path: '/v1/messages',
         model,
@@ -365,6 +373,7 @@ export async function handleMessages(req, res) {
       sendAnthropicError(res, 429, 'rate_limit_error', timeoutMsg);
     } else {
       log('error', 'Upstream error', { message: e.message });
+      if (req.ctx) { req.ctx.outcome = 'failed'; req.ctx.error = e.message; }
       try { abortController.abort(); } catch {} // 打断 CC 上游
       sendAnthropicError(res, 502, 'proxy_error', `Upstream error: ${e.message}`, 10);
     }
