@@ -1,0 +1,164 @@
+/**
+ * HTTP 服务器：路由、在途上限、keep-alive 时序与启动日志。
+ */
+import http from 'http';
+import { CFG, MAX_BODY_SIZE, MAX_INFLIGHT, CLIENT_DRAIN_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_MS, NONSTREAM_IDLE_TIMEOUT_MS, UPSTREAM_RETRY_MAX, UPSTREAM_RETRY_BASE_MS } from './config.mjs';
+import { log } from './logger.mjs';
+import { sendJSON, getApiKey } from './http.mjs';
+import { isRetryableUpstreamError } from './errors.mjs';
+import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.mjs';
+import { MODELS, fetchModels } from './models.mjs';
+import { nowUnix } from './util.mjs';
+import { handleChatCompletions } from './chat/handler.mjs';
+import { handleMessages } from './anthropic/handler.mjs';
+import { handleResponses } from './responses/handler.mjs';
+
+async function handleModels(req, res) {
+  const apiKey = getApiKey(req.headers);
+  const models = await fetchModels(apiKey);
+  const now = nowUnix();
+  sendJSON(res, 200, {
+    object: 'list',
+    data: models.map(m => ({
+      id: m.id,
+      object: 'model',
+      created: now,
+      owned_by: 'command-code',
+    })),
+  });
+}
+
+function handleHealth(req, res) {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('OK');
+}
+
+let inflightCount = 0;   // 当前在途请求数（不含 /health）
+
+const server = http.createServer(async (req, res) => {
+  // CORS
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const host = req.headers.host || 'localhost';
+  const url = new URL(req.url, `http://${host}`);
+
+  // 在途上限准入。/health 与 / 例外：探活与编排器不该因业务繁忙而收 503。
+  const isLiveness = url.pathname === '/health' || url.pathname === '/';
+  if (!isLiveness && MAX_INFLIGHT > 0) {
+    if (inflightCount >= MAX_INFLIGHT) {
+      log('warn', 'In-flight limit reached, rejecting request', {
+        maxInflight: MAX_INFLIGHT, inflight: inflightCount, path: url.pathname,
+      });
+      sendJSON(res, 503, {
+        error: { message: `Too many concurrent requests (limit ${MAX_INFLIGHT}), retry shortly`, type: 'server_busy' },
+        retry_after: 5,
+      });
+      return;
+    }
+    inflightCount++;
+    // 释放时机：响应写完（finish）或连接终止（close）—— 取先到者，且幂等，
+    // 保证任何退出路径（成功/出错/客户端断连/超时）都不会泄漏槽位。
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (inflightCount > 0) inflightCount--;
+    };
+    res.once('finish', release);
+    res.once('close', release);
+  }
+
+  try {
+    if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
+      await handleChatCompletions(req, res);
+    } else if (url.pathname === '/v1/messages' && req.method === 'POST') {
+      await handleMessages(req, res);
+    } else if (url.pathname === '/v1/responses' && req.method === 'POST') {
+      await handleResponses(req, res);
+    } else if (url.pathname === '/v1/models' && req.method === 'GET') {
+      await handleModels(req, res);
+    } else if (url.pathname === '/health' || url.pathname === '/') {
+      handleHealth(req, res);
+    } else {
+      sendJSON(res, 404, { error: { message: 'Not found', type: 'not_found' } });
+    }
+  } catch (e) {
+    sendJSON(res, 500, { error: { message: e.message, type: 'internal_error' } });
+  }
+});
+
+// 全局兜底：abort 触发的异步 rejection 不会让进程崩溃
+process.on('unhandledRejection', (reason) => {
+  if (reason?.name === 'AbortError' || reason?.code === 'ABORT_ERR') {
+    // 客户端断连触发的 abort — 预期行为，静默处理
+    log('info', 'Aborted request cleaned up');
+  } else if (isRetryableUpstreamError(reason)) {
+    // 上游传输层闪断造成的异步 rejection（如 socket terminated），已被重试机制或上层吸收
+    log('info', 'Upstream socket terminated asynchronously (handled)');
+  } else {
+    log('error', 'Unhandled rejection', { message: reason?.message || String(reason), stack: reason?.stack?.split('\n')[0] });
+  }
+});
+
+// ── keep-alive 时序（放在反向代理后面时是必调项） ──────────────
+// 反代（nginx/OpenResty）的 upstream keepalive_timeout 必须**小于**这里的值，
+// 否则反代会复用一条后端已经关掉的连接：它把请求体写过去，后端早已 FIN，
+// 写这一侧就是 EPIPE —— nginx 侧表现为
+//   sendfile() failed (32: Broken pipe) while sending request to upstream
+// 而这条请求是 POST（非幂等），nginx 默认不会重试 → 客户端直接吃 502。
+//
+// Node 默认 keepAliveTimeout=5s。反代若用常见的 4s，余量只有 1 秒；一旦反代的
+// 空闲判定基准与后端差一点（大响应体读完的时刻 vs 后端写完的时刻），就会踩上。
+// 这里显式抬到 65s，让「谁先关」不再取决于一两秒的抖动 —— 与 Node 官方在
+// 反向代理后部署的建议一致（keepAliveTimeout > 前端 idle timeout）。
+// 反代侧仍建议设 keepalive_timeout 60s 以内。
+const KEEPALIVE_TIMEOUT_MS = (() => {
+  const ms = Number.parseInt(process.env.CC_KEEPALIVE_TIMEOUT_MS ?? '', 10);
+  return Number.isFinite(ms) && ms > 0 ? ms : 65000;
+})();
+server.keepAliveTimeout = KEEPALIVE_TIMEOUT_MS;
+server.headersTimeout = KEEPALIVE_TIMEOUT_MS + 1000;   // Node 要求 headersTimeout > keepAliveTimeout
+
+server.listen(CFG.port, CFG.host, () => {
+  log('info', 'CC Proxy started', {
+    url: `http://${CFG.host}:${CFG.port}`,
+    api: CFG.apiBase,
+    models: MODELS.length,
+    session: 'content-derived x-session-id',
+    zdr: CFG.zdr ? 'enabled (x-cmd-zdr: 1 on generation/init requests)' : 'off (CMD_ZDR=1 or per-request x-cmd-zdr: 1 to enable)',
+    emptySystemPlaceholder: CFG.emptySystemPlaceholder ? 'on (space placeholder for requests without system prompt, issue #17)' : 'off',
+    logFile: CFG.logFile || '(console only)',
+    clientDrainTimeout: CLIENT_DRAIN_TIMEOUT_MS > 0 ? `${CLIENT_DRAIN_TIMEOUT_MS}ms` : 'disabled',
+    keepAliveTimeout: `${KEEPALIVE_TIMEOUT_MS}ms (反代侧 keepalive_timeout 必须小于它)`,
+    idleTimeouts: `stream ${STREAM_IDLE_TIMEOUT_MS}ms / nonstream ${NONSTREAM_IDLE_TIMEOUT_MS}ms`,
+    maxInflight: MAX_INFLIGHT > 0 ? `${MAX_INFLIGHT} (global, /health exempt)` : 'unlimited (CC_MAX_INFLIGHT=0)',
+    upstreamProxy: redactProxyUrl(UPSTREAM_PROXY),
+    upstreamRetry: UPSTREAM_RETRY_MAX > 0
+      ? `${UPSTREAM_RETRY_MAX} retries, base ${UPSTREAM_RETRY_BASE_MS}ms (only before first byte)`
+      : 'disabled (CC_UPSTREAM_RETRY_MAX=0)',
+    fingerprint: `derived from API key (salt: ${CFG.fingerprintSalt ? 'set' : 'unset'})`,
+  });
+  if (CLIENT_DRAIN_TIMEOUT_MS > 0) {
+    log('info', 'Client drain timeout enabled', { timeoutMs: CLIENT_DRAIN_TIMEOUT_MS });
+  }
+  // 内存提示：body 上限隐含的最坏内存 = 上限 × 实测放大系数（见 MAX_BODY_SIZE 注释 / issue #20）
+  const bodyCapMB = Math.round(MAX_BODY_SIZE / 1048576);
+  const worstCaseMB = Math.round(bodyCapMB * 5.5);
+  if (worstCaseMB >= 500) {
+    log('warn', 'Request body limit implies high per-request worst-case memory', {
+      maxBodyMB: bodyCapMB,
+      worstCaseRSSPerRequestMB: worstCaseMB,
+      hint: 'lower CC_MAX_BODY_MB, set CC_MAX_INFLIGHT, and/or cap in-flight requests at the reverse proxy (see README)',
+    });
+  }
+  if (!CFG.apiKey) {
+    log('info', 'No API key in config. API key must be sent in Authorization: Bearer <key> header per request.');
+  }
+});
