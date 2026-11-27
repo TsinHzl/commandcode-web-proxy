@@ -1,0 +1,23 @@
+CLAUDE.md
+  0f0b34b310ab2d4b 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "a80c05e9d06833cb8dc8d0696437f773f2d0c880",
+  "prompts": {
+    "0f0b34b310ab2d4b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "991dcae2-6af4-47a5-912c-fb645db0e893",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 64,
+      "overriden_lines": 0
+    }
+  }
+}
