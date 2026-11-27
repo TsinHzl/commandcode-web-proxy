@@ -1,8 +1,8 @@
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
 EXPOSE 3050
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --spider http://127.0.0.1:3050/health || exit 1
-CMD ["node", "src/index.mjs"]
+CMD ["node", "src/index.ts"]

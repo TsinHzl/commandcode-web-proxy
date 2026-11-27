@@ -36,7 +36,7 @@ pid_cmdline() {
 
 is_proxy() {
   local cmd; cmd="$(pid_cmdline "$1")"
-  [[ "$cmd" == *"src/index.mjs"* || "$cmd" == *"proxy.mjs"* ]]
+  [[ "$cmd" == *"src/index.ts"* || "$cmd" == *"src/index.mjs"* || "$cmd" == *"proxy.mjs"* ]]
 }
 
 pid_on_port() {

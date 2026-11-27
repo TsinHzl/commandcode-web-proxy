@@ -1,6 +1,6 @@
 # commandcode-web-proxy
 
-Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方依赖（Node.js >= 18 原生 ESM）。
+Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方运行时依赖（Node.js >= 22.18 原生 TypeScript ESM）。
 
 ## 快速开始
 
@@ -9,7 +9,7 @@ Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方依�
 ./stop.sh       # 停止
 ```
 
-或直接运行：`npm start`（等价于 `node src/index.mjs`）。
+或直接运行：`npm start`（等价于 `node src/index.ts`）。
 
 ## 接口
 
@@ -66,7 +66,8 @@ API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-k
 ## 开发
 
 ```bash
-npm test        # node --test test/*.test.mjs
+npm test        # node --test test/*.test.ts
+npm run typecheck # tsc --noEmit
 npm run dev     # 文件变更自动重启
 ```
 

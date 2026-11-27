@@ -21,9 +21,9 @@ fi
 if [[ -z "$NODE" ]]; then
   NODE="$(ls -1d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n1 || true)"
 fi
-[[ -n "$NODE" ]] || fail "未找到 node，请安装 Node.js >= 18 或设置 NODE_BIN=/path/to/node"
-NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
-(( NODE_MAJOR >= 18 )) || fail "Node.js 版本过低 ($("$NODE" -v))，需要 >= 18"
+[[ -n "$NODE" ]] || fail "未找到 node，请安装 Node.js >= 22.18 或设置 NODE_BIN=/path/to/node"
+"$NODE" -e 'process.exit(process.features && process.features.typescript ? 0 : 1)' 2>/dev/null \
+  || fail "Node.js 版本过低 ($("$NODE" -v))，需要支持原生 TypeScript (>= 22.18)"
 
 # ── 2. 解析配置（PORT / HOST 环境变量 > config.json > 默认值）──
 read -r PORT_RESOLVED HOST_RESOLVED <<< "$("$NODE" -e '
@@ -52,8 +52,8 @@ STOP_CMD=("$APP_DIR/stop.sh")
 "${STOP_CMD[@]}" || fail "旧实例停止失败，已中止启动"
 
 # ── 4. 后台启动 ──
-info "启动 node src/index.mjs (host=$HOST_RESOLVED port=$PORT_RESOLVED)"
-nohup "$NODE" src/index.mjs >>"$LOG_FILE" 2>&1 &
+info "启动 node src/index.ts (host=$HOST_RESOLVED port=$PORT_RESOLVED)"
+nohup "$NODE" src/index.ts >>"$LOG_FILE" 2>&1 &
 PID=$!
 printf '%s\n' "$PID" >"$PID_FILE"
 
