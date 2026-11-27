@@ -1,0 +1,36 @@
+start.sh
+  4afecc9166ea892d 77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "380fa626f48822c422af24d79d03c7c0a41d53df",
+  "prompts": {
+    "4afecc9166ea892d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a5fce54-c5dd-457d-907f-8ba7c15e2e28",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    },
+    "f110023cc705d9ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9983b571-12dc-45f0-b64d-1b2aa447065e",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 421,
+      "overriden_lines": 0
+    }
+  }
+}
