@@ -1,0 +1,23 @@
+.gitignore
+  4afecc9166ea892d 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "e862de2d7c5f848d45b36f0586ebb441d14f372f",
+  "prompts": {
+    "4afecc9166ea892d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a5fce54-c5dd-457d-907f-8ba7c15e2e28",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 0,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}
