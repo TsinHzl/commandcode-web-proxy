@@ -65,6 +65,17 @@ test('queryRecords 支持过滤与分页', () => {
   assert.equal(beyond.records.length, 0);
 });
 
+test('effort 与 costUsd 的默认值与透传', () => {
+  resetUsage();
+  recordUsage({ key: 'k', status: 200, outcome: 'ok', effort: 'high', costUsd: 0.00123 });
+  recordUsage({ key: 'k', status: 200, outcome: 'ok' });
+  const { records } = queryRecords({ limit: 10 });
+  assert.equal(records[0].effort, '');
+  assert.equal(records[0].costUsd, null);
+  assert.equal(records[1].effort, 'high');
+  assert.equal(records[1].costUsd, 0.00123);
+});
+
 test('records 为不可变对象', () => {
   resetUsage();
   const rec = recordUsage({ key: 'k', status: 200, outcome: 'ok' });

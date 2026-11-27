@@ -10,6 +10,7 @@ import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.mjs';
 import { MODELS, fetchModels } from './models.mjs';
 import { nowUnix } from './util.mjs';
 import { recordUsage, maskApiKey, getMaxRecords } from './metrics.mjs';
+import { estimateCostUsd } from './pricing.mjs';
 import { handleWebUiRoute } from './webui/routes.mjs';
 import { handleChatCompletions } from './chat/handler.mjs';
 import { handleMessages } from './anthropic/handler.mjs';
@@ -54,13 +55,16 @@ function clientIpOf(req) {
  * handlers 只需补充 model / stream / usageRef（见任务 4）。
  */
 function attachUsageContext(req, res, pathname) {
+  const apiKey = getApiKey(req.headers);
   const ctx = {
     startedAt: Date.now(),
     method: req.method,
     endpoint: pathname,
-    apiKeyPrefix: maskApiKey(getApiKey(req.headers)),
+    apiKeyPrefix: maskApiKey(apiKey),
+    apiKey,            // 仅内存：用于按需拉取目录定价，绝不写入记录或日志
     model: '',
     stream: false,
+    effort: '',        // 本次实际下发上游的 reasoning_effort；空 = 未指定（上游默认）
     usageRef: null,
     outcome: 'ok',
     error: '',
@@ -84,11 +88,13 @@ function attachUsageContext(req, res, pathname) {
       endpoint: ctx.endpoint,
       model: ctx.model,
       stream: ctx.stream,
+      effort: ctx.effort,
       status: res.statusCode,
       outcome,
       inputTokens: u.inputTokens,
       outputTokens: u.outputTokens,
       cachedTokens: u.cachedInputTokens,
+      costUsd: estimateCostUsd(ctx.model, u, ctx.apiKey),
       durationMs: Date.now() - ctx.startedAt,
       clientIp: clientIpOf(req),
       userAgent: req.headers['user-agent'],

@@ -47,6 +47,8 @@ export function maskApiKey(apiKey) {
  * @param {string} rec.method
  * @param {string} rec.clientIp
  * @param {string} rec.userAgent
+ * @param {string} [rec.effort]       本次下发给上游的 reasoning_effort（空 = 上游默认）
+ * @param {number|null} [rec.costUsd] 按模型目录定价估算的 USD 费用（null = 无法定价）
  * @param {string} [rec.error]
  */
 export function recordUsage(rec) {
@@ -58,11 +60,13 @@ export function recordUsage(rec) {
     endpoint: rec.endpoint || '(unknown)',
     model: rec.model || '',
     stream: rec.stream === true,
+    effort: truncate(rec.effort, 32),
     status: Number.isFinite(rec.status) ? rec.status : 0,
     outcome: rec.outcome || 'ok',
     inputTokens: Number(rec.inputTokens) || 0,
     outputTokens: Number(rec.outputTokens) || 0,
     cachedTokens: Number(rec.cachedTokens) || 0,
+    costUsd: Number.isFinite(rec.costUsd) ? rec.costUsd : null,
     durationMs: Number(rec.durationMs) || 0,
     clientIp: rec.clientIp || '',
     userAgent: truncate(rec.userAgent, 200),

@@ -39,6 +39,7 @@ export async function handleMessages(req, res) {
   // Convert Anthropic → OpenAI → CC
   let openaiReq = convertAnthropicToOpenAI(anthropicReq);
   const ccBody = buildCcRequest(openaiReq);
+  if (req.ctx) req.ctx.effort = ccBody.params.reasoning_effort || '';
   // issue #20：ccBody 已建好，原始请求树（anthropicReq）与中间树（openaiReq）都不再被引用，
   // 显式断开以便尽早回收 —— 否则它们会和 ccBody 一起活到整段请求结束。
   openaiReq = null;

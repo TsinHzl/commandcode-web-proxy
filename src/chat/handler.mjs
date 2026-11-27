@@ -49,6 +49,7 @@ export async function handleChatCompletions(req, res) {
 
   // 构建 CC 请求体
   const ccBody = buildCcRequest(openaiReq);
+  if (req.ctx) req.ctx.effort = ccBody.params.reasoning_effort || '';
   // issue #20：ccBody 建好后，openaiReq 这棵 20MB 级对象树只剩 prompt_cache_key 还被用到。
   // 先取出该值再断开引用，让这一份副本可以更早被 GC 回收（原来是整段请求期间一直活着）。
   const promptCacheKey = openaiReq.prompt_cache_key;

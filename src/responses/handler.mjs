@@ -60,6 +60,7 @@ export async function handleResponses(req, res) {
     tools: respReq.tools || [],
   };
   const ccBody = buildCcRequest(chatReq);
+  if (req.ctx) req.ctx.effort = ccBody.params.reasoning_effort || '';
   const promptCacheKey = chatReq.prompt_cache_key;
   // respReq 是 Codex/客户端送来的完整会话，比 chatReq 还大一份，及时释放避免内存驻留
   chatReq = null;

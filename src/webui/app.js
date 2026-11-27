@@ -74,6 +74,10 @@
   const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '-');
   const fmtMs = (ms) => (!ms ? '-' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`);
   const fmtPct = (a, b) => (b ? `${((a / b) * 100).toFixed(1)}%` : '-');
+  const fmtEffort = (e) => e || '默认';
+  const fmtCost = (c) => (typeof c === 'number'
+    ? `$${c < 0.01 ? c.toFixed(6) : c.toFixed(4)}`
+    : '-');
 
   function outcomeBadge(outcome) {
     const map = {
@@ -196,20 +200,22 @@
 
   function logTable(records) {
     const head = el('tr', {},
-      ...cells('th', [['时间'], ['Key'], ['端点'], ['模型'], ['流式', 'num'], ['状态', 'num'],
-        ['结果'], ['输入', 'num'], ['输出', 'num'], ['缓存', 'num'], ['耗时', 'num'], ['IP'], ['User-Agent']]),
+      ...cells('th', [['时间'], ['Key'], ['端点'], ['模型'], ['思考深度'], ['流式', 'num'], ['状态', 'num'],
+        ['结果'], ['输入', 'num'], ['输出', 'num'], ['缓存', 'num'], ['费用', 'num'], ['耗时', 'num'], ['IP'], ['User-Agent']]),
     );
     const rows = records.map((r) => el('tr', {},
       el('td', { class: 'mono', text: fmtTime(r.ts) }),
       el('td', { class: 'mono', text: r.key }),
       el('td', { class: 'mono', text: r.endpoint }),
       el('td', { class: 'truncate', title: r.model, text: r.model || '-' }),
+      el('td', { class: 'truncate', title: r.effort || '未指定，使用上游默认', text: fmtEffort(r.effort) }),
       el('td', { class: 'num', text: r.stream ? '是' : '否' }),
       el('td', { class: 'num', text: String(r.status || '-') }),
       el('td', {}, outcomeBadge(r.outcome)),
       el('td', { class: 'num', text: fmtInt(r.inputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.outputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.cachedTokens) }),
+      el('td', { class: 'num', title: '按模型目录定价估算，非账单扣费', text: fmtCost(r.costUsd) }),
       el('td', { class: 'num', text: fmtMs(r.durationMs) }),
       el('td', { class: 'mono', text: r.clientIp || '-' }),
       el('td', { class: 'truncate', title: r.userAgent || '', text: r.userAgent || '-' }),
