@@ -219,19 +219,35 @@ export function convertAnthropicToOpenAI(anthropicReq) {
   if (anthropicReq.stop_sequences) openaiReq.stop = anthropicReq.stop_sequences;
   if (anthropicReq.metadata?.user_id) openaiReq.user = anthropicReq.metadata.user_id;
 
-  // 7. Anthropic thinking → reasoning_effort（LiteLLM 标准映射）
+  // 7. 思考深度 → reasoning_effort
+  // 优先级：output_config.effort > thinking.effort > budget_tokens 分档。
+  // Claude Code 在 adaptive 模式下把用户选的深度放在 **output_config.effort**
+  // （thinking 只有 { type:'adaptive', display }），旧代码只读 thinking.effort，
+  // 导致 `?? 'medium'` 永远命中，下游看到的 effort 一律是 medium。
+  // 合法枚举以上游为准：low | medium | high | xhigh | max（CC CLI 的 HC 列表另有 off）。
+  // 见 test/anthropic-effort.test.mjs 的回归用例。
+  const EFFORTS = new Set(['off', 'low', 'medium', 'high', 'xhigh', 'max']);
+  const asEffort = (v) => (typeof v === 'string' && EFFORTS.has(v.trim().toLowerCase())
+    ? v.trim().toLowerCase() : undefined);
+
+  const ocEffort = asEffort(anthropicReq.output_config?.effort);
   if (anthropicReq.thinking) {
     const t = anthropicReq.thinking;
     if (t.type === 'disabled' || t.type === 'none') {
-      // 不发送 reasoning_effort
-    } else if (t.type === 'adaptive') {
-      openaiReq.reasoning_effort = t.effort ?? 'medium';
+      // 显式关闭思考：不下发 reasoning_effort
+    } else if (ocEffort !== undefined || t.effort !== undefined) {
+      // adaptive / enabled 且客户端显式给了深度。
+      // output_config.effort 是当前 Anthropic 的正式字段（Claude Code 的 --effort 走这里），
+      // thinking.effort 是旧变体，两者同时出现以正式字段为准。
+      openaiReq.reasoning_effort = ocEffort ?? asEffort(t.effort);
     } else if (t.budget_tokens !== undefined) {
       if (t.budget_tokens >= 10000) openaiReq.reasoning_effort = 'high';
       else if (t.budget_tokens >= 5000) openaiReq.reasoning_effort = 'medium';
-      else if (t.budget_tokens >= 2000) openaiReq.reasoning_effort = 'low';
-      else openaiReq.reasoning_effort = 'low'; // <2000 → low
+      else openaiReq.reasoning_effort = 'low'; // <5000 → low（原 <2000 分支与 else 重复，合并）
     }
+  } else if (ocEffort !== undefined) {
+    // 未带 thinking 但带 output_config.effort（部分客户端只发后者）
+    openaiReq.reasoning_effort = ocEffort;
   }
 
   return openaiReq;

@@ -28,7 +28,7 @@ API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-k
 启动后访问 `http://<host>:<port>/ui`（默认 `http://127.0.0.1:3050/ui`）：
 
 - **使用日志**：按时间倒序列出每次请求的 key、端点、模型、状态、结果、token、耗时，支持按 key / 结果 / 模型 / 起始时间过滤，分页与自动刷新
-- **思考深度**：显示本次实际下发给上游的 `reasoning_effort`（Anthropic 的 thinking / Responses 的 reasoning.effort 会先映射到该字段）；空值显示「默认」，表示未指定、由上游决定
+- **思考深度**：显示本次实际下发给上游的 `reasoning_effort`（Anthropic 的 `output_config.effort` / `thinking.effort` / `budget_tokens` 与 Responses 的 `reasoning.effort` 会先映射到该字段）；空值显示「默认」，表示未指定、由上游决定
 - **费用**：按模型目录定价（`/provider/v1/models?view=client` 的 `pricing`，USD/1M tokens，含 contextTiers 分段）与本次 token 估算，**不是账单扣费**；上游不返回实际扣费金额，模型不在目录或目录未拉取成功时显示 `-`
 - **API Key 统计**：按 key 聚合请求数、成功率、输入 / 输出 / 缓存 token、平均耗时、最后活跃时间与模型分布；点击任意一行钻取该 key 的使用日志
 
