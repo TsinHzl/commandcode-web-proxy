@@ -1,0 +1,77 @@
+src/anthropic/stream.mjs
+  4afecc9166ea892d 1-254
+package.json
+  4afecc9166ea892d 1-19
+src/logger.mjs
+  4afecc9166ea892d 1-22
+src/responses/convert.mjs
+  4afecc9166ea892d 1-378
+src/version.mjs
+  4afecc9166ea892d 1-36
+src/config.mjs
+  4afecc9166ea892d 1-129
+src/util.mjs
+  4afecc9166ea892d 1-42
+src/models.mjs
+  4afecc9166ea892d 1-90
+src/state.mjs
+  4afecc9166ea892d 1-7
+src/server.mjs
+  4afecc9166ea892d 1-164
+src/fingerprint.mjs
+  4afecc9166ea892d 1-147
+src/anthropic/convert.mjs
+  4afecc9166ea892d 1-249
+src/session.mjs
+  4afecc9166ea892d 1-108
+src/errors.mjs
+  4afecc9166ea892d 1-88
+stop.sh
+  4afecc9166ea892d 1-114
+src/finish.mjs
+  4afecc9166ea892d 1-91
+src/cc-request.mjs
+  4afecc9166ea892d 1-402
+src/index.mjs
+  4afecc9166ea892d 1-5
+src/anthropic/handler.mjs
+  4afecc9166ea892d 1-369
+src/chat/handler.mjs
+  4afecc9166ea892d 1-545
+src/chat/translator.mjs
+  4afecc9166ea892d 1-181
+src/usage.mjs
+  4afecc9166ea892d 1-32
+start.sh
+  4afecc9166ea892d 1-77
+src/responses/handler.mjs
+  4afecc9166ea892d 1-355
+Dockerfile
+  4afecc9166ea892d 1-8
+src/http.mjs
+  4afecc9166ea892d 1-126
+src/responses/stream.mjs
+  4afecc9166ea892d 1-230
+src/upstream-client.mjs
+  4afecc9166ea892d 1-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "c7f6b99cb8d097e4f43324272df3404c171947a9",
+  "prompts": {
+    "4afecc9166ea892d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a5fce54-c5dd-457d-907f-8ba7c15e2e28",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4449,
+      "total_deletions": 30,
+      "accepted_lines": 4419,
+      "overriden_lines": 0
+    }
+  }
+}
