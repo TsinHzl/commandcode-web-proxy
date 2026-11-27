@@ -1,0 +1,45 @@
+src/config.mjs
+  0f0b34b310ab2d4b 31,60
+test/metrics-persist.test.mjs
+  0f0b34b310ab2d4b 1-201
+src/metrics.mjs
+  0f0b34b310ab2d4b 2-11,14-17,34-211,273,298-309,423-436
+config.json
+  0f0b34b310ab2d4b 16-17
+src/webui/routes.mjs
+  0f0b34b310ab2d4b 11,98,105-110
+.gitignore
+  0f0b34b310ab2d4b 11-12
+src/server.mjs
+  0f0b34b310ab2d4b 12,246-249
+docker-compose.yml
+  0f0b34b310ab2d4b 10-13
+CLAUDE.md
+  0f0b34b310ab2d4b 43,57-59
+test/metrics.test.mjs
+  0f0b34b310ab2d4b 7-9
+README.md
+  0f0b34b310ab2d4b 35-39,51,76
+src/webui/app.js
+  0f0b34b310ab2d4b 282-301,320,339,389,418-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "0c1a52dfe18c05c890b77eb05e18c57b2a57cd89",
+  "prompts": {
+    "0f0b34b310ab2d4b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "991dcae2-6af4-47a5-912c-fb645db0e893",
+        "model": "deepseek/deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 623,
+      "total_deletions": 148,
+      "accepted_lines": 488,
+      "overriden_lines": 0
+    }
+  }
+}
