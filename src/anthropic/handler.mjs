@@ -34,6 +34,7 @@ export async function handleMessages(req, res) {
 
   const stream = anthropicReq.stream === true;
   const model = anthropicReq.model || 'claude-sonnet-4-6';
+  if (req.ctx) { req.ctx.model = model; req.ctx.stream = stream; }
 
   // Convert Anthropic → OpenAI → CC
   let openaiReq = convertAnthropicToOpenAI(anthropicReq);
@@ -129,6 +130,7 @@ export async function handleMessages(req, res) {
       try {
         messageId = 'msg_' + randomUUID().slice(0, 12);
         ctx = { bytesReceived: 0, lastCcEvent: '', inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, upstreamError: null };
+        if (req.ctx) req.ctx.usageRef = ctx;
         const generator = createAnthropicSseTranslator(ccResponse, model, messageId, ctx);
         for await (const event of generator) {
           if (aborted) break;
@@ -331,6 +333,7 @@ export async function handleMessages(req, res) {
       }
 
       runtimeState.consecutiveTimeouts = 0;
+      if (req.ctx) req.ctx.usageRef = usage;
       sendJSON(res, 200, buildAnthropicResponse(model, fullText, toolCalls, finishReason, usage, thinkingText));
     }
   } catch (e) {

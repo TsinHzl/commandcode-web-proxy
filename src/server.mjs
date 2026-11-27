@@ -9,6 +9,8 @@ import { isRetryableUpstreamError } from './errors.mjs';
 import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.mjs';
 import { MODELS, fetchModels } from './models.mjs';
 import { nowUnix } from './util.mjs';
+import { recordUsage, maskApiKey, getMaxRecords } from './metrics.mjs';
+import { handleWebUiRoute } from './webui/routes.mjs';
 import { handleChatCompletions } from './chat/handler.mjs';
 import { handleMessages } from './anthropic/handler.mjs';
 import { handleResponses } from './responses/handler.mjs';
@@ -33,6 +35,70 @@ function handleHealth(req, res) {
   res.end('OK');
 }
 
+// 使用日志只记录业务与未知路径；探活、UI 静态资源、统计 API 自身产生的请求不入库
+// （否则 UI 的轮询会不断把自身写进日志，形成自我污染）。
+function shouldRecordUsage(pathname) {
+  if (pathname === '/health' || pathname === '/') return false;
+  if (pathname.startsWith('/ui')) return false;
+  if (pathname.startsWith('/api/admin/')) return false;
+  return true;
+}
+
+function clientIpOf(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
+  return req.socket?.remoteAddress || '';
+}
+
+/**
+ * 在请求开始时建立统计上下文，响应结束（finish 或 close）时落一条记录。
+ * handlers 只需补充 model / stream / usageRef（见任务 4）。
+ */
+function attachUsageContext(req, res, pathname) {
+  const ctx = {
+    startedAt: Date.now(),
+    method: req.method,
+    endpoint: pathname,
+    apiKeyPrefix: maskApiKey(getApiKey(req.headers)),
+    model: '',
+    stream: false,
+    usageRef: null,
+    outcome: 'ok',
+    error: '',
+  };
+  req.ctx = ctx;
+  if (!shouldRecordUsage(pathname)) return;
+
+  let recorded = false;
+  const finalize = (event) => {
+    if (recorded) return;
+    recorded = true;
+    const aborted = event === 'close' && !res.writableEnded;
+    const outcome = aborted ? 'client_aborted'
+      : (ctx.outcome === 'failed' || res.statusCode >= 400 ? 'failed' : 'ok');
+    const u = ctx.usageRef || {};
+    recordUsage({
+      key: ctx.apiKeyPrefix,
+      method: ctx.method,
+      endpoint: ctx.endpoint,
+      model: ctx.model,
+      stream: ctx.stream,
+      status: res.statusCode,
+      outcome,
+      inputTokens: u.inputTokens,
+      outputTokens: u.outputTokens,
+      cachedTokens: u.cachedInputTokens,
+      durationMs: Date.now() - ctx.startedAt,
+      clientIp: clientIpOf(req),
+      userAgent: req.headers['user-agent'],
+      error: ctx.error,
+    });
+  };
+  // finish 与 close 谁先到谁落库，幂等；close 且未写完 = 客户端中断
+  res.once('finish', () => finalize('finish'));
+  res.once('close', () => finalize('close'));
+}
+
 let inflightCount = 0;   // 当前在途请求数（不含 /health）
 
 const server = http.createServer(async (req, res) => {
@@ -48,6 +114,8 @@ const server = http.createServer(async (req, res) => {
 
   const host = req.headers.host || 'localhost';
   const url = new URL(req.url, `http://${host}`);
+
+  attachUsageContext(req, res, url.pathname);
 
   // 在途上限准入。/health 与 / 例外：探活与编排器不该因业务繁忙而收 503。
   const isLiveness = url.pathname === '/health' || url.pathname === '/';
@@ -76,6 +144,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    // Web UI 与统计 API（/ui、/api/admin/usage/*）
+    if (await handleWebUiRoute(req, res, url)) return;
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
       await handleChatCompletions(req, res);
     } else if (url.pathname === '/v1/messages' && req.method === 'POST') {
@@ -161,4 +231,10 @@ server.listen(CFG.port, CFG.host, () => {
   if (!CFG.apiKey) {
     log('info', 'No API key in config. API key must be sent in Authorization: Bearer <key> header per request.');
   }
+  log('info', 'Usage UI available', {
+    url: `http://${CFG.host === '0.0.0.0' ? '127.0.0.1' : CFG.host}:${CFG.port}/ui`,
+    adminAuth: CFG.adminToken ? 'enabled (x-admin-token or ?token=)' : 'disabled (adminToken empty)',
+    maxRecords: getMaxRecords(),
+    estMemoryMB: +((getMaxRecords() * 300) / 1048576).toFixed(2),
+  });
 });

@@ -11,5 +11,7 @@
   "fingerprintSalt": "",
   "deviceProjectDir": "",
   "cliMode": "agent",
-  "cliSessionMode": "interactive"
+  "cliSessionMode": "interactive",
+  "adminToken": "",
+  "usageMaxRecords": 5000
 }

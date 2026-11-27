@@ -1,0 +1,334 @@
+/**
+ * 使用统计 UI（零依赖）。
+ * 路由：#/logs 使用日志；#/keys API Key 统计；#/keys/<key> 钻取某 key 的日志。
+ */
+(() => {
+  'use strict';
+
+  const TOKEN_KEY = 'ccProxyAdminToken';
+  const AUTO_REFRESH_MS = 5000;
+  const state = {
+    view: 'logs', key: '', outcome: '', model: '', since: '',
+    offset: 0, limit: 50, auto: true, timer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  // ── token 处理 ─────────────────────────────────────
+  function token() { return sessionStorage.getItem(TOKEN_KEY) || ''; }
+
+  function initToken() {
+    const url = new URL(location.href);
+    const t = url.searchParams.get('token');
+    if (!t) return;
+    sessionStorage.setItem(TOKEN_KEY, t);
+    url.searchParams.delete('token');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+
+  function showAuth() {
+    $('auth-bar').hidden = false;
+    $('token-input').focus();
+  }
+
+  // ── API ────────────────────────────────────────────
+  async function api(path, params = {}) {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== '' && v !== undefined && v !== null) qs.set(k, String(v));
+    }
+    const q = qs.toString();
+    const headers = {};
+    if (token()) headers['x-admin-token'] = token();
+    const res = await fetch(path + (q ? `?${q}` : ''), { headers });
+    if (res.status === 401) { showAuth(); throw new Error('需要 adminToken'); }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // ── DOM helpers ────────────────────────────────────
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k === 'title') node.title = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined) continue;
+      node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return node;
+  }
+
+  function cells(tag, list) {
+    return list.map(([text, cls]) => el(tag, { class: cls || '', text }));
+  }
+
+  // ── 格式化 ─────────────────────────────────────────
+  const fmtInt = (n) => Number(n || 0).toLocaleString('zh-CN');
+  const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '-');
+  const fmtMs = (ms) => (!ms ? '-' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`);
+  const fmtPct = (a, b) => (b ? `${((a / b) * 100).toFixed(1)}%` : '-');
+
+  function outcomeBadge(outcome) {
+    const map = {
+      ok: ['ok', '成功'],
+      failed: ['fail', '失败'],
+      client_aborted: ['abort', '中断'],
+    };
+    const [cls, label] = map[outcome] || ['', outcome];
+    return el('span', { class: `badge ${cls}`, text: label });
+  }
+
+  // ── 错误条 ─────────────────────────────────────────
+  let errorTimer = null;
+  function showError(err) {
+    const bar = $('error-bar');
+    bar.textContent = err ? String(err.message || err) : '';
+    bar.hidden = !err;
+    if (errorTimer) clearTimeout(errorTimer);
+    if (err) errorTimer = setTimeout(() => { bar.hidden = true; }, 6000);
+  }
+
+  function setStatus(text) { $('status-line').textContent = text; }
+
+  // ── 路由 ───────────────────────────────────────────
+  function parseRoute() {
+    const raw = location.hash.replace(/^#\/?/, '');
+    const parts = raw.split('/').filter(Boolean).map((p) => {
+      try { return decodeURIComponent(p); } catch { return p; }
+    });
+    if (parts[0] === 'keys' && parts.length > 1) {
+      state.view = 'logs';
+      state.key = parts.slice(1).join('/');
+    } else if (parts[0] === 'keys') {
+      state.view = 'keys';
+      state.key = '';
+    } else {
+      state.view = 'logs';
+      state.key = '';
+    }
+    state.offset = 0;
+  }
+
+  function syncTabs() {
+    document.querySelectorAll('.tabs a').forEach((a) => {
+      a.classList.toggle('active', a.dataset.tab === state.view);
+    });
+  }
+
+  async function route() {
+    parseRoute();
+    syncTabs();
+    stopAuto();
+    try {
+      if (state.view === 'keys') await renderKeysPage();
+      else await renderLogsPage();
+      showError(null);
+    } catch (e) {
+      showError(e);
+    }
+    if (state.view === 'logs' && state.auto) startAuto();
+  }
+
+  // ── 使用日志页 ─────────────────────────────────────
+  function buildFilters(keys) {
+    const keySelect = el('select', {
+      id: 'f-key',
+      onchange: (e) => { state.key = e.target.value; state.offset = 0; route(); },
+    },
+      el('option', { value: '', text: '全部 Key' }),
+      ...keys.map((k) => el('option', { value: k, text: k, selected: k === state.key })),
+    );
+
+    const outcomeSelect = el('select', {
+      id: 'f-outcome',
+      onchange: (e) => { state.outcome = e.target.value; state.offset = 0; route(); },
+    },
+      el('option', { value: '', text: '全部结果' }),
+      el('option', { value: 'ok', text: '成功', selected: state.outcome === 'ok' }),
+      el('option', { value: 'failed', text: '失败', selected: state.outcome === 'failed' }),
+      el('option', { value: 'client_aborted', text: '中断', selected: state.outcome === 'client_aborted' }),
+    );
+
+    const modelInput = el('input', {
+      id: 'f-model', type: 'text', placeholder: '模型名（精确匹配）', value: state.model,
+      onchange: (e) => { state.model = e.target.value.trim(); state.offset = 0; route(); },
+    });
+
+    const sinceInput = el('input', {
+      id: 'f-since', type: 'datetime-local', value: state.since,
+      onchange: (e) => {
+        state.since = e.target.value ? new Date(e.target.value).toISOString() : '';
+        state.offset = 0; route();
+      },
+    });
+
+    const autoBox = el('input', {
+      type: 'checkbox', checked: state.auto,
+      onchange: (e) => {
+        state.auto = e.target.checked;
+        stopAuto();
+        if (state.auto && state.view === 'logs') startAuto();
+      },
+    });
+
+    return el('div', { class: 'filters' },
+      el('label', {}, 'API Key', keySelect),
+      el('label', {}, '结果', outcomeSelect),
+      el('label', {}, '模型', modelInput),
+      el('label', {}, '起始时间', sinceInput),
+      el('label', { class: 'check' }, autoBox, `自动刷新（${AUTO_REFRESH_MS / 1000}s）`),
+    );
+  }
+
+  function logTable(records) {
+    const head = el('tr', {},
+      ...cells('th', [['时间'], ['Key'], ['端点'], ['模型'], ['流式', 'num'], ['状态', 'num'],
+        ['结果'], ['输入', 'num'], ['输出', 'num'], ['缓存', 'num'], ['耗时', 'num'], ['IP'], ['User-Agent']]),
+    );
+    const rows = records.map((r) => el('tr', {},
+      el('td', { class: 'mono', text: fmtTime(r.ts) }),
+      el('td', { class: 'mono', text: r.key }),
+      el('td', { class: 'mono', text: r.endpoint }),
+      el('td', { class: 'truncate', title: r.model, text: r.model || '-' }),
+      el('td', { class: 'num', text: r.stream ? '是' : '否' }),
+      el('td', { class: 'num', text: String(r.status || '-') }),
+      el('td', {}, outcomeBadge(r.outcome)),
+      el('td', { class: 'num', text: fmtInt(r.inputTokens) }),
+      el('td', { class: 'num', text: fmtInt(r.outputTokens) }),
+      el('td', { class: 'num', text: fmtInt(r.cachedTokens) }),
+      el('td', { class: 'num', text: fmtMs(r.durationMs) }),
+      el('td', { class: 'mono', text: r.clientIp || '-' }),
+      el('td', { class: 'truncate', title: r.userAgent || '', text: r.userAgent || '-' }),
+    ));
+    return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
+  }
+
+  function pager(total) {
+    const from = total ? state.offset + 1 : 0;
+    const to = Math.min(state.offset + state.limit, total);
+    return el('div', { class: 'pager' },
+      el('span', { text: `共 ${fmtInt(total)} 条 · 当前 ${from}-${to}` }),
+      el('span', { class: 'btns' },
+        el('button', {
+          type: 'button', disabled: state.offset <= 0, text: '上一页',
+          onclick: () => { state.offset = Math.max(0, state.offset - state.limit); route(); },
+        }),
+        el('button', {
+          type: 'button', disabled: to >= total, text: '下一页',
+          onclick: () => { state.offset += state.limit; route(); },
+        }),
+      ),
+    );
+  }
+
+  async function renderLogsPage() {
+    const view = $('view');
+    const summary = await api('/api/admin/usage/summary');
+    const keys = summary.keys.map((k) => k.key);
+    const data = await api('/api/admin/usage/records', {
+      key: state.key, outcome: state.outcome, model: state.model,
+      since: state.since, limit: state.limit, offset: state.offset,
+    });
+
+    const parts = [buildFilters(keys)];
+    if (state.key) {
+      parts.push(el('div', { class: 'filter-chip' },
+        `当前过滤：${state.key}`,
+        el('button', { type: 'button', text: '✕ 清除', onclick: () => { state.key = ''; state.offset = 0; location.hash = '#/logs'; } }),
+      ));
+    }
+    parts.push(data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }));
+    parts.push(pager(data.total));
+    view.replaceChildren(...parts);
+    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`);
+  }
+
+  // ── API Key 统计页 ─────────────────────────────────
+  function summaryCards(totals, keyCount) {
+    const card = (label, value) => el('div', { class: 'card' },
+      el('div', { class: 'label', text: label }),
+      el('div', { class: 'value', text: value }),
+    );
+    return el('div', { class: 'cards' },
+      card('API Key 数', fmtInt(keyCount)),
+      card('总请求', fmtInt(totals.requests)),
+      card('成功率', `${fmtPct(totals.ok, totals.requests)}（失败 ${fmtInt(totals.failed)} / 中断 ${fmtInt(totals.aborted)}）`),
+      card('输入 tokens', fmtInt(totals.inputTokens)),
+      card('输出 tokens', fmtInt(totals.outputTokens)),
+      card('平均耗时', fmtMs(totals.avgDurationMs)),
+    );
+  }
+
+  function keyTable(keys) {
+    const head = el('tr', {},
+      ...cells('th', [['API Key'], ['请求', 'num'], ['成功率', 'num'], ['输入', 'num'], ['输出', 'num'],
+        ['缓存', 'num'], ['平均耗时', 'num'], ['最后活跃'], ['模型']]),
+    );
+    const rows = keys.map((k) => el('tr', {
+      class: 'clickable',
+      title: '点击查看该 Key 的使用日志',
+      onclick: () => { location.hash = `#/keys/${encodeURIComponent(k.key)}`; },
+    },
+      el('td', { class: 'mono', text: k.key }),
+      el('td', { class: 'num', text: fmtInt(k.requests) }),
+      el('td', { class: 'num', text: fmtPct(k.ok, k.requests) }),
+      el('td', { class: 'num', text: fmtInt(k.inputTokens) }),
+      el('td', { class: 'num', text: fmtInt(k.outputTokens) }),
+      el('td', { class: 'num', text: fmtInt(k.cachedTokens) }),
+      el('td', { class: 'num', text: fmtMs(k.avgDurationMs) }),
+      el('td', { class: 'mono', text: fmtTime(k.lastSeen) }),
+      el('td', { class: 'truncate', title: k.byModel.map((m) => `${m.model} ×${m.requests}`).join(', '), text: k.byModel.map((m) => m.model).join(', ') || '-' }),
+    ));
+    return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
+  }
+
+  async function renderKeysPage() {
+    const summary = await api('/api/admin/usage/summary');
+    const view = $('view');
+    const parts = [summaryCards(summary.totals, summary.keys.length)];
+    parts.push(summary.keys.length
+      ? keyTable(summary.keys)
+      : el('div', { class: 'table-wrap empty', text: '暂无数据：有请求经过代理后这里会出现统计' }));
+    view.replaceChildren(...parts);
+    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(summary.recordCount)}/${fmtInt(summary.maxRecords)}`);
+  }
+
+  // ── 自动刷新 ───────────────────────────────────────
+  function startAuto() {
+    stopAuto();
+    state.timer = setInterval(() => {
+      if (document.hidden) return;
+      if (state.view !== 'logs') return;
+      renderLogsPage().catch(showError);
+    }, AUTO_REFRESH_MS);
+  }
+
+  function stopAuto() {
+    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  }
+
+  // ── 启动 ───────────────────────────────────────────
+  function boot() {
+    initToken();
+    $('refresh-btn').addEventListener('click', () => route());
+    $('token-save').addEventListener('click', () => {
+      const v = $('token-input').value.trim();
+      if (v) sessionStorage.setItem(TOKEN_KEY, v);
+      else sessionStorage.removeItem(TOKEN_KEY);
+      $('token-input').value = '';
+      route();
+    });
+    window.addEventListener('hashchange', () => { route(); });
+    $('foot-note').textContent = '数据保存在进程内存中，重启后清空；记录仅包含元数据与 token 统计。';
+    if (!location.hash) location.hash = '#/logs';
+    route();
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+})();

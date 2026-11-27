@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Proxy · 使用统计</title>
+<link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">CC Proxy<span>使用统计</span></div>
+  <nav class="tabs">
+    <a href="#/logs" data-tab="logs">使用日志</a>
+    <a href="#/keys" data-tab="keys">API Key 统计</a>
+  </nav>
+  <div class="actions">
+    <span id="status-line" class="status-line"></span>
+    <button id="refresh-btn" type="button">刷新</button>
+  </div>
+</header>
+
+<section id="auth-bar" class="auth-bar" hidden>
+  <span>需要 adminToken</span>
+  <input id="token-input" type="password" placeholder="adminToken" autocomplete="off">
+  <button id="token-save" type="button">保存</button>
+</section>
+
+<div id="error-bar" class="error-bar" hidden></div>
+
+<main id="view"></main>
+
+<footer class="footer">
+  <span id="foot-note"></span>
+</footer>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>

@@ -45,6 +45,7 @@ export async function handleChatCompletions(req, res) {
   const model = openaiReq.model || 'deepseek/deepseek-v4-flash';
   const completionId = `chatcmpl-${randomUUID().slice(0, 12)}`;
   const created = nowUnix();
+  if (req.ctx) { req.ctx.model = model; req.ctx.stream = stream; }
 
   // 构建 CC 请求体
   const ccBody = buildCcRequest(openaiReq);
@@ -157,6 +158,7 @@ export async function handleChatCompletions(req, res) {
     if (stream) {
       // ── 流式响应 ──
       translator = createSseTranslator(model, completionId, created);
+      if (req.ctx) req.ctx.usageRef = translator;
       let buffer = '';
       let started = false; // 延迟写 200 header，超时/output=0 时返回 JSON 429/502 让 SDK 自动重试
       const decoder = new TextDecoder();
@@ -452,6 +454,9 @@ export async function handleChatCompletions(req, res) {
       }
 
       runtimeState.consecutiveTimeouts = 0;
+      if (!usage) usage = {};
+      normalizeUsage(usage);
+      if (req.ctx) req.ctx.usageRef = usage;
       sendJSON(res, 200, {
         id: completionId,
         object: 'chat.completion',
@@ -466,16 +471,12 @@ export async function handleChatCompletions(req, res) {
           ),
           finish_reason: toOpenAIFinishReason(finishReason),
         }],
-    usage: (() => {
-      if (!usage) usage = {};
-      normalizeUsage(usage);
-      return {
-        prompt_tokens: usage.inputTokens ?? 0,
-        completion_tokens: usage.outputTokens ?? 0,
-        total_tokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
-        prompt_tokens_details: { cached_tokens: usage.cachedInputTokens ?? 0 },
-      };
-    })(),
+    usage: {
+      prompt_tokens: usage.inputTokens ?? 0,
+      completion_tokens: usage.outputTokens ?? 0,
+      total_tokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+      prompt_tokens_details: { cached_tokens: usage.cachedInputTokens ?? 0 },
+    },
       });
       delivered = true;
     }

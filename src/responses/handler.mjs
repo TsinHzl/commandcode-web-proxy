@@ -47,6 +47,7 @@ export async function handleResponses(req, res) {
 
   const stream = chatReq.stream === true;
   const model = chatReq.model || 'deepseek/deepseek-v4-flash';
+  if (req.ctx) { req.ctx.model = model; req.ctx.stream = stream; }
   const responseId = newResponsesId('resp_');
   const created = nowUnix();
   const echoOpts = {
@@ -96,6 +97,7 @@ export async function handleResponses(req, res) {
 
     if (stream) {
       translator = createResponsesSseTranslator(model, responseId, created);
+      if (req.ctx) req.ctx.usageRef = translator;
       let buffer = '';
       let started = false;
       const decoder = new TextDecoder();
@@ -338,6 +340,7 @@ export async function handleResponses(req, res) {
       }
 
       runtimeState.consecutiveTimeouts = 0;
+      if (req.ctx) req.ctx.usageRef = usage;
       echoOpts.finishReason = finishReason;
       sendJSON(res, 200, buildResponsesObject(
         responseId, model, created, fullText, thinkingText, toolCalls, usage, echoOpts));
