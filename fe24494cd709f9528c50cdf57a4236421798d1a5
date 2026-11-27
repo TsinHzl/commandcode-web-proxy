@@ -1,0 +1,27 @@
+README.md
+  bee1bab990c11e65 31
+src/anthropic/convert.mjs
+  bee1bab990c11e65 222-233,237-242,246,248-250
+test/anthropic-effort.test.mjs
+  bee1bab990c11e65 1-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "fe24494cd709f9528c50cdf57a4236421798d1a5",
+  "prompts": {
+    "bee1bab990c11e65": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a7d8fd27-afbc-45b7-9813-04512dd129bb",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 119,
+      "total_deletions": 13,
+      "accepted_lines": 113,
+      "overriden_lines": 0
+    }
+  }
+}
