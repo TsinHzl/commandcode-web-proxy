@@ -74,4 +74,5 @@ fi
 
 info "启动成功 PID=$PID  http://$CHECK_HOST:$PORT_RESOLVED"
 info "健康检查: curl http://$CHECK_HOST:$PORT_RESOLVED/health"
+info "Web UI:   http://$CHECK_HOST:$PORT_RESOLVED/ui  （使用日志 / API Key 统计）"
 info "日志: tail -f $LOG_FILE"
