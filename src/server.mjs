@@ -9,7 +9,7 @@ import { isRetryableUpstreamError } from './errors.mjs';
 import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.mjs';
 import { MODELS, fetchModels } from './models.mjs';
 import { nowUnix } from './util.mjs';
-import { recordUsage, maskApiKey, getMaxRecords } from './metrics.mjs';
+import { recordUsage, maskApiKey, getMaxRecords, getPersistStatus } from './metrics.mjs';
 import { estimateCostUsd } from './pricing.mjs';
 import { handleWebUiRoute } from './webui/routes.mjs';
 import { handleChatCompletions } from './chat/handler.mjs';
@@ -243,5 +243,9 @@ server.listen(CFG.port, CFG.host, () => {
     adminAuth: CFG.adminToken ? 'enabled (x-admin-token / Authorization: Bearer)' : 'disabled (adminToken empty)',
     maxRecords: getMaxRecords(),
     estMemoryMB: +((getMaxRecords() * 300) / 1048576).toFixed(2),
+    persist: (() => {
+      const p = getPersistStatus();
+      return p.state === 'active' ? p.file : `${p.state}${p.file ? ` (${p.file})` : ''}`;
+    })(),
   });
 });

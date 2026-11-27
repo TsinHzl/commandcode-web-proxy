@@ -7,6 +7,10 @@ services:
       - "${PROXY_PORT:-3050}:3050"
     environment:
       PORT: "3050"
+      # 使用日志持久化到卷，容器重建不丢数据；设为空串可退回纯内存
+      CC_USAGE_PERSIST_FILE: "/app/data/usage.ndjson"
+    volumes:
+      - ./data:/app/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://127.0.0.1:3050/health"]

@@ -13,5 +13,6 @@
   "cliMode": "agent",
   "cliSessionMode": "interactive",
   "adminToken": "",
-  "usageMaxRecords": 5000
+  "usageMaxRecords": 5000,
+  "usagePersistFile": "data/usage.ndjson"
 }

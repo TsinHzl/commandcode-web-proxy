@@ -32,7 +32,11 @@ API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-k
 - **费用**：按模型目录定价（`/provider/v1/models?view=client` 的 `pricing`，USD/1M tokens，含 contextTiers 分段）与本次 token 估算，**不是账单扣费**；上游不返回实际扣费金额，模型不在目录或目录未拉取成功时显示 `-`
 - **API Key 统计**：按 key 聚合请求数、成功率、输入 / 输出 / 缓存 token、平均耗时、最后活跃时间与模型分布；点击任意一行钻取该 key 的使用日志
 
-数据保存在进程内存中，重启即清空；只记录元数据与 token 统计，不保存请求 / 响应正文。
+数据默认持久化到 `data/usage.ndjson`（NDJSON 追加写，启动时回灌最后 `usageMaxRecords` 条），重启不丢；
+把 `usagePersistFile` 设为空串可退回纯内存模式。只记录元数据与 token 统计，不保存请求 / 响应正文。
+
+文件写入策略：每条记录同步追加一行（约 300B）；行数涨到 `usageMaxRecords × 2` 时原子压缩（写临时文件后 rename），
+文件大小上界约 3MB（默认配置）。读写失败只记 warn 并降级，不影响业务请求；损坏行在回灌时跳过。
 
 ## 配置
 
@@ -44,6 +48,7 @@ API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-k
 | `CC_API_BASE` | `https://api.commandcode.ai` | 上游地址 |
 | `CC_ADMIN_TOKEN` / `adminToken` | `''` | Web UI 与 `/api/admin/usage/*` 的访问令牌；留空 = 不鉴权。监听 `0.0.0.0` 时建议设置 |
 | `CC_USAGE_MAX_RECORDS` / `usageMaxRecords` | `5000` | 使用日志环形缓冲上限（条），最大 1,000,000；约 300B/条，仅占进程内存 |
+| `CC_USAGE_PERSIST_FILE` / `usagePersistFile` | `data/usage.ndjson` | 使用日志持久化文件（NDJSON 追加写）；留空 = 仅内存，重启清空 |
 | `CC_UPSTREAM_PROXY` / `upstreamProxy` | `''` | 上游 HTTP 代理，如 `http://127.0.0.1:7890` |
 | `CC_MAX_BODY_MB` | `100` | 单请求体上限（MB） |
 | `CC_MAX_INFLIGHT` | `0`（不限） | 进程内并发上限，超限返回 503 |
@@ -68,4 +73,5 @@ npm run dev     # 文件变更自动重启
 ## 部署
 
 - `Dockerfile` / `docker-compose.yml`：`docker compose up -d`
+- 使用日志持久化在 `./data`（compose 已挂载为 `/app/data`）；宿主目录保留则容器重建不丢数据
 - 反向代理后面部署时，反代的 `keepalive_timeout` 必须小于本服务的 `CC_KEEPALIVE_TIMEOUT_MS`（默认 65s）

@@ -8,7 +8,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { CFG } from '../config.mjs';
 import { sendJSON } from '../http.mjs';
-import { queryRecords, summarizeByKey, getMaxRecords, getRecordCount } from '../metrics.mjs';
+import { queryRecords, summarizeByKey, getMaxRecords, getRecordCount, getPersistStatus } from '../metrics.mjs';
 
 const WEBUI_DIR = dirname(fileURLToPath(import.meta.url));
 const STATIC_FILES = {
@@ -95,13 +95,19 @@ export async function handleWebUiRoute(req, res, url) {
     sendJSON(res, 200, {
       ...summarizeByKey({ since: filters.since }),
       adminAuthEnabled: Boolean(CFG.adminToken),
+      persist: getPersistStatus(),
     });
     return true;
   }
 
   if (pathname === '/api/admin/usage/records') {
     if (!isAuthorized(req)) { unauthorized(res); return true; }
-    sendJSON(res, 200, { ...queryRecords(parseFilters(url)), maxRecords: getMaxRecords(), recordCount: getRecordCount() });
+    sendJSON(res, 200, {
+      ...queryRecords(parseFilters(url)),
+      maxRecords: getMaxRecords(),
+      recordCount: getRecordCount(),
+      persist: getPersistStatus(),
+    });
     return true;
   }
 

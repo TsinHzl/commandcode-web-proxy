@@ -40,7 +40,7 @@ docker compose up -d
 **状态与身份**
 - 设备指纹由 apiKey 确定性派生（`generateFingerprint`），不是随机值。改成随机或按桶取模会导致设备身份漂移 / 多账号共用指纹，是上游可观测的信号。换身份只能用 `CC_FINGERPRINT_SALT`。
 - `DEVICE_PROFILE` 同时供 `config.environment` / `workingDir` / `x-project-slug` / 指纹使用，改一处要保证四处自洽。
-- `config.json` + 环境变量双通道、环境变量优先，且 `config.mjs` 在进程启动时一次性求值 —— 新配置项必须同时加进 `loadConfig()` 默认值、`config.json`、环境变量覆写三处。
+- `config.json` + 环境变量双通道、环境变量优先，且 `config.mjs` 在进程启动时一次性求值 —— 新配置项必须同时加进 `loadConfig()` 默认值、`config.json`、环境变量覆写三处。`metrics.mjs` 的容量与持久化路径同样在模块加载时求值，测试必须用子进程隔离配置（见 `test/metrics-persist.test.mjs`）。
 
 **资源**
 - 请求体在转发前存在 5~6 份副本（chunks / concat / utf8 字符串 / JSON 对象树 / 重建对象树 / 序列化体），默认 100MB 上限意味着单请求最坏约 550MB。不要下调默认上限（多模态长会话真实存在），并发约束优先用 `CC_MAX_INFLIGHT` 或反代 `limit_conn`。
@@ -54,7 +54,9 @@ docker compose up -d
 
 ## Web UI
 
-零依赖静态页（`src/webui/`，原生 JS，无构建）：`/ui` + `/api/admin/usage/{summary,records}`，hash 路由 `#/logs`、`#/keys`、`#/keys/<prefix>`。`adminToken` 非空时页面与统计 API 均要求 `x-admin-token` 或 `Authorization: Bearer`，token 只走请求头不进 URL。数据在进程内存中，重启清空。
+零依赖静态页（`src/webui/`，原生 JS，无构建）：`/ui` + `/api/admin/usage/{summary,records}`，hash 路由 `#/logs`、`#/keys`、`#/keys/<prefix>`。`adminToken` 非空时页面与统计 API 均要求 `x-admin-token` 或 `Authorization: Bearer`，token 只走请求头不进 URL。
+
+使用日志默认持久化到 `data/usage.ndjson`（`usagePersistFile`，留空 = 仅内存）：每条同步追加一行，行数达 `usageMaxRecords × 2` 时原子压缩，启动回灌最后 `usageMaxRecords` 条。读写失败只降级记 warn，不影响请求路径。
 
 ## 开发约定
 

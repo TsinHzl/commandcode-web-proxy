@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 // usageMaxRecords 在模块加载时一次性求值，必须在 import 之前注入环境变量。
 // 取值需大于其余用例写入的记录数，淘汰行为由专门的用例验证。
 process.env.CC_USAGE_MAX_RECORDS = '10';
+// 单元测试不落盘：空串 = 仅内存，否则 resetUsage 会删掉仓库里的真实 data/usage.ndjson。
+// 持久化行为由 test/metrics-persist.test.mjs 用临时目录单独验证。
+process.env.CC_USAGE_PERSIST_FILE = '';
 const { recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords } =
   await import('../src/metrics.mjs');
 

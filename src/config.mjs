@@ -28,6 +28,7 @@ export function loadConfig() {
     upstreamProxy: '',            // 上游 HTTP 代理，如 http://127.0.0.1:7890（issue #18）
     adminToken: '',               // Web UI / 统计 API 的访问令牌；留空 = 不鉴权（与现有代理无本地鉴权一致）
     usageMaxRecords: 5000,        // 使用日志内存环形缓冲上限（条）
+    usagePersistFile: 'data/usage.ndjson', // 使用日志持久化文件（NDJSON 追加写）；留空 = 仅内存
   };
 
   const configPath = resolve(PROJECT_ROOT, 'config.json');
@@ -56,6 +57,7 @@ export function loadConfig() {
   if (process.env.CC_UPSTREAM_PROXY) defaults.upstreamProxy = process.env.CC_UPSTREAM_PROXY;
   if (process.env.CC_ADMIN_TOKEN !== undefined) defaults.adminToken = process.env.CC_ADMIN_TOKEN;
   if (process.env.CC_USAGE_MAX_RECORDS) defaults.usageMaxRecords = parseInt(process.env.CC_USAGE_MAX_RECORDS);
+  if (process.env.CC_USAGE_PERSIST_FILE !== undefined) defaults.usagePersistFile = process.env.CC_USAGE_PERSIST_FILE;
 
   return defaults;
 }

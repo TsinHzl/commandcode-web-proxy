@@ -8,4 +8,6 @@ AGENTS.md
 stdout.txt
 stderr.txt
 captured-requests/
+# 使用日志持久化目录（运行期生成，不应入库）
+data/
 

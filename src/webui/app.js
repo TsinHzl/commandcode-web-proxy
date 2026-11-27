@@ -279,6 +279,26 @@
     }
   }
 
+  /**
+   * 持久化状态文案。三态必须区分清楚：
+   * - active：正常写盘
+   * - disabled：运行期故障降级 —— 文件仍在、重启仍会回灌，不能说成「仅内存」
+   * - off：未配置，纯内存
+   */
+  function persistLabel(persist) {
+    if (!persist || !persist.state) return '持久化状态未知';
+    if (persist.state === 'active') return `持久化 ${persist.file}`;
+    if (persist.state === 'disabled') return `持久化已降级（写入失败，文件仍保留：${persist.file}）`;
+    return '仅内存（重启清空）';
+  }
+
+  /** 状态栏：记录数 + 持久化目标。 */
+  function statusLine(data) {
+    return `已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`
+      + ` · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`
+      + ` · ${persistLabel(data.persist)}`;
+  }
+
   // 请求世代号：后发请求的结果才允许落地，避免连点筛选时旧响应覆盖新结果
   let reqSeq = 0;
 
@@ -297,7 +317,7 @@
     if (!zone) return;            // 已切到其它页面
     renderLogZone(zone, data);
     syncFilterChip();
-    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`);
+    setStatus(statusLine(data));
   }
 
   async function renderLogsPage() {
@@ -316,7 +336,7 @@
     renderLogZone(zone, data);
     parts.push(zone);
     view.replaceChildren(...parts);
-    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(data.recordCount)}/${fmtInt(data.maxRecords)}`);
+    setStatus(statusLine(data));
   }
 
   // ── API Key 统计页 ─────────────────────────────────
@@ -366,7 +386,7 @@
       ? keyTable(summary.keys)
       : el('div', { class: 'table-wrap empty', text: '暂无数据：有请求经过代理后这里会出现统计' }));
     view.replaceChildren(...parts);
-    setStatus(`已刷新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 记录 ${fmtInt(summary.recordCount)}/${fmtInt(summary.maxRecords)}`);
+    setStatus(statusLine(summary));
   }
 
   // ── 自动刷新 ───────────────────────────────────────
@@ -395,7 +415,13 @@
       renderCurrentView();
     });
     window.addEventListener('hashchange', onHashChange);
-    $('foot-note').textContent = '数据保存在进程内存中，重启后清空；记录仅包含元数据与 token 统计。';
+    // 页脚只说通用事实，不写死路径：实际路径与状态由状态栏的三态文案给出
+    // （运维可能把 usagePersistFile 改到别处，或处于降级 / 纯内存模式）
+    const foot = $('foot-note');
+    if (foot) {
+      foot.textContent = '记录仅包含元数据与 token 统计，不保存请求 / 响应正文。'
+        + '持久化状态与目标文件见右上角状态栏。';
+    }
     // 首次进入无 hash 时补上 #/logs（会触发 hashchange 完成首次渲染），否则直接渲染当前 hash
     if (!location.hash) {
       location.hash = '#/logs';
