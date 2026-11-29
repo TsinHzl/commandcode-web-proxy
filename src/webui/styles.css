@@ -80,6 +80,20 @@ button {
 button:hover { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 
+/* GitHub 外链：与相邻「刷新」按钮同高同色，避免 size 不一致 */
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+}
+.icon-link:hover { border-color: var(--accent); color: var(--accent); }
+
 .auth-bar {
   display: flex;
   align-items: center;
