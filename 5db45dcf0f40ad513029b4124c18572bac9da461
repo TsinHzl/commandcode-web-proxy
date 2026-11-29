@@ -1,0 +1,29 @@
+src/pricing.ts
+  c3656d9b931f3182 50-58,225-231,242-243
+src/metrics.ts
+  c3656d9b931f3182 35-36,56,246-247,379-381,589-618
+src/server.ts
+  c3656d9b931f3182 12-14,107,218-250
+test/metrics.test.ts
+  c3656d9b931f3182 10,130-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "5db45dcf0f40ad513029b4124c18572bac9da461",
+  "prompts": {
+    "c3656d9b931f3182": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abdc6985-9757-49d3-8424-1e2804620cb1",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 128,
+      "total_deletions": 6,
+      "accepted_lines": 127,
+      "overriden_lines": 0
+    }
+  }
+}
