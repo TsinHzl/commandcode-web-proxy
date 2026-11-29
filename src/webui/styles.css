@@ -138,6 +138,8 @@ main { padding: 16px 20px 40px; }
 .card .label { color: var(--muted); font-size: 12px; }
 .card .value { font-size: 20px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
 
+.section-title { font-size: 15px; font-weight: 600; margin: 24px 0 10px; color: var(--text); }
+
 .filters {
   display: flex;
   flex-wrap: wrap;

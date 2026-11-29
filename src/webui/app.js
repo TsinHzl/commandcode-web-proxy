@@ -79,6 +79,16 @@
     ? `$${c < 0.01 ? c.toFixed(6) : c.toFixed(4)}`
     : '-');
 
+  /** 未定价记录数提示：费用合计只统计已定价记录，缺口必须让用户看见。 */
+  const fmtUnpriced = (n) => (n ? `（${fmtInt(n)} 条未定价）` : '');
+
+  /** 费用单元格：金额 + 未定价条数。 */
+  const fmtCostCell = (cost, unpriced) => el('td', {
+    class: 'num',
+    title: '按模型目录定价估算，非账单扣费',
+    text: fmtCost(cost) + (unpriced ? ` (${fmtInt(unpriced)} 未定价)` : ''),
+  });
+
   function outcomeBadge(outcome) {
     const map = {
       ok: ['ok', '成功'],
@@ -246,7 +256,10 @@
   }
 
   function renderLogZone(zone, data) {
+    const s = data.summary || { costUsd: 0, pricedRecords: 0, unpricedRecords: 0 };
     zone.replaceChildren(
+      el('div', { class: 'filter-chip', id: 'cost-chip' },
+        `当前筛选合计费用：${fmtCost(s.costUsd)}${fmtUnpriced(s.unpricedRecords)}`),
       data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }),
       pager(data.total),
     );
@@ -352,13 +365,14 @@
       card('输入 tokens', fmtInt(totals.inputTokens)),
       card('输出 tokens', fmtInt(totals.outputTokens)),
       card('平均耗时', fmtMs(totals.avgDurationMs)),
+      card('总费用（估算）', `${fmtCost(totals.costUsd)}${fmtUnpriced(totals.unpricedRequests)}`),
     );
   }
 
   function keyTable(keys) {
     const head = el('tr', {},
       ...cells('th', [['API Key'], ['请求', 'num'], ['成功率', 'num'], ['输入', 'num'], ['输出', 'num'],
-        ['缓存', 'num'], ['平均耗时', 'num'], ['最后活跃'], ['模型']]),
+        ['缓存', 'num'], ['费用', 'num'], ['平均耗时', 'num'], ['最后活跃'], ['模型']]),
     );
     const rows = keys.map((k) => el('tr', {
       class: 'clickable',
@@ -371,11 +385,47 @@
       el('td', { class: 'num', text: fmtInt(k.inputTokens) }),
       el('td', { class: 'num', text: fmtInt(k.outputTokens) }),
       el('td', { class: 'num', text: fmtInt(k.cachedTokens) }),
+      fmtCostCell(k.costUsd, k.unpricedRequests),
       el('td', { class: 'num', text: fmtMs(k.avgDurationMs) }),
       el('td', { class: 'mono', text: fmtTime(k.lastSeen) }),
       el('td', { class: 'truncate', title: k.byModel.map((m) => `${m.model} ×${m.requests}`).join(', '), text: k.byModel.map((m) => m.model).join(', ') || '-' }),
     ));
     return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
+  }
+
+  /** 跨 Key 汇总每个模型的请求数与费用，按费用降序 —— 一眼看出钱花在哪个模型上。 */
+  function modelCostTable(keys) {
+    const agg = new Map();
+    for (const k of keys) {
+      for (const m of k.byModel) {
+        let x = agg.get(m.model);
+        if (!x) {
+          x = {
+            model: m.model, requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0,
+            costUsd: 0, unpricedRequests: 0,
+          };
+          agg.set(m.model, x);
+        }
+        x.requests += m.requests;
+        x.inputTokens += m.inputTokens;
+        x.outputTokens += m.outputTokens;
+        x.cachedTokens += m.cachedTokens;
+        x.costUsd += m.costUsd || 0;
+        x.unpricedRequests += m.unpricedRequests || 0;
+      }
+    }
+    const rows = [...agg.values()].sort((a, b) => b.costUsd - a.costUsd);
+    const head = el('tr', {}, ...cells('th', [['模型'], ['请求', 'num'], ['输入', 'num'],
+      ['输出', 'num'], ['缓存', 'num'], ['费用', 'num']]));
+    const body = rows.map((m) => el('tr', {},
+      el('td', { class: 'truncate', title: m.model, text: m.model }),
+      el('td', { class: 'num', text: fmtInt(m.requests) }),
+      el('td', { class: 'num', text: fmtInt(m.inputTokens) }),
+      el('td', { class: 'num', text: fmtInt(m.outputTokens) }),
+      el('td', { class: 'num', text: fmtInt(m.cachedTokens) }),
+      fmtCostCell(m.costUsd, m.unpricedRequests),
+    ));
+    return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...body)));
   }
 
   async function renderKeysPage() {
@@ -385,6 +435,10 @@
     parts.push(summary.keys.length
       ? keyTable(summary.keys)
       : el('div', { class: 'table-wrap empty', text: '暂无数据：有请求经过代理后这里会出现统计' }));
+    if (summary.keys.length) {
+      parts.push(el('h2', { class: 'section-title', text: '按模型费用明细' }));
+      parts.push(modelCostTable(summary.keys));
+    }
     view.replaceChildren(...parts);
     setStatus(statusLine(summary));
   }

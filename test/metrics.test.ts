@@ -80,6 +80,53 @@ test('effort 与 costUsd 的默认值与透传', () => {
   assert.equal(records[1].costUsd, 0.00123);
 });
 
+test('summarizeByKey 聚合费用并统计未定价条数', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm1', costUsd: 0.001 });
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm1', costUsd: 0.002 });
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm2', costUsd: null });
+  const s = summarizeByKey();
+  const k = s.keys.find((x) => x.key === 'k')!;
+  assert.equal(k.costUsd, 0.003);
+  assert.equal(k.unpricedRequests, 1);
+  assert.equal(k.byModel.find((m) => m.model === 'm1')!.costUsd, 0.003);
+  assert.equal(k.byModel.find((m) => m.model === 'm2')!.unpricedRequests, 1);
+  assert.equal(s.totals.costUsd, 0.003);
+  assert.equal(s.totals.unpricedRequests, 1);
+});
+
+test('queryRecords 的 summary 覆盖全部匹配项而非当前页', () => {
+  resetUsage();
+  for (let i = 0; i < 5; i++) recordUsage({ key: 'k', outcome: 'ok', status: 200, costUsd: 0.001 });
+  const page = queryRecords({ limit: 2 });
+  assert.equal(page.records.length, 2);
+  assert.equal(page.summary.pricedRecords, 5);
+  assert.ok(Math.abs(page.summary.costUsd - 0.005) < 1e-12);
+});
+
+test('costOf resolver 回填 null 费用且不改动原记录', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm', costUsd: null });
+  const resolver = (r: { costUsd: number | null; model: string }) =>
+    (r.costUsd == null && r.model === 'm' ? 0.0042 : r.costUsd);
+  const { records, summary } = queryRecords({}, resolver);
+  assert.equal(records[0].costUsd, 0.0042);
+  assert.equal(summary.costUsd, 0.0042);
+  assert.equal(summary.unpricedRecords, 0);
+  // 原记录仍是 null —— frozen 对象未被改写，回填只作用于返回的副本
+  assert.equal(queryRecords({}).records[0].costUsd, null);
+});
+
+test('summarizeByKey 的 resolver 同样用于 key / model / totals', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm', costUsd: null });
+  const s = summarizeByKey({ costOf: () => 0.007 });
+  assert.equal(s.totals.costUsd, 0.007);
+  assert.equal(s.keys[0].costUsd, 0.007);
+  assert.equal(s.keys[0].byModel[0].costUsd, 0.007);
+  assert.equal(s.totals.unpricedRequests, 0);
+});
+
 test('records 为不可变对象', () => {
   resetUsage();
   const rec = recordUsage({ key: 'k', status: 200, outcome: 'ok' });

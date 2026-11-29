@@ -11,6 +11,29 @@ import { CFG } from '../config.ts';
 import { sendJSON } from '../http.ts';
 import { queryRecords, summarizeByKey, getMaxRecords, getRecordCount, getPersistStatus } from '../metrics.ts';
 import { costFromCatalog, getLoadedCatalog } from '../pricing.ts';
+import type { CostResolver } from '../metrics.ts';
+
+/**
+ * 构造费用解析器：优先用落库时的 costUsd，为 null 时按**记录自身时刻**用当前目录重算。
+ * 分时判定必须用请求时刻而非当前时刻，否则周六的历史记录会被按工作日高峰重算。
+ * 目录尚未加载时返回 undefined，聚合退化为只统计已有 costUsd 的记录。
+ *
+ * 注：cacheWrite token 未持久化，回填时按 0 处理，带 cacheWriteCost 的模型会略低估；
+ * DS 系列没有该字段，回填值与落库时一致。
+ */
+function makeCostResolver(): CostResolver | undefined {
+  const index = getLoadedCatalog();
+  if (!index) return undefined;
+  return (r) => {
+    if (r.costUsd != null) return r.costUsd;
+    if (!r.model) return null;
+    return costFromCatalog(index, r.model, {
+      inputTokens: r.inputTokens,
+      cachedInputTokens: r.cachedTokens,
+      outputTokens: r.outputTokens,
+    }, new Date(r.ts));
+  };
+}
 import type { UsageFilters } from '../metrics.ts';
 import type { ProxyRequest } from '../types.ts';
 
@@ -109,7 +132,7 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
     if (!isAuthorized(req)) { unauthorized(res); return true; }
     const filters = parseFilters(url);
     sendJSON(res, 200, {
-      ...summarizeByKey({ since: filters.since }),
+      ...summarizeByKey({ since: filters.since, costOf: makeCostResolver() }),
       adminAuthEnabled: Boolean(CFG.adminToken),
       persist: getPersistStatus(),
     });
@@ -118,28 +141,10 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
 
   if (pathname === '/api/admin/usage/records') {
     if (!isAuthorized(req)) { unauthorized(res); return true; }
-    const result = queryRecords(parseFilters(url));
-    const index = getLoadedCatalog();
-    // 回填 costUsd 为 null 的历史行。两类来源：① 服务重启后的首个请求，目录尚未加载
-    // 就落库了；② 当时模型不在目录。目录现已加载时按**记录自身的 ts** 重算 ——
-    // 必须用请求时刻而非当前时刻，否则历史记录会被按当下的高峰/非高峰重算。
-    // 注：cacheWrite token 未持久化，回填时按 0 处理，对带 cacheWriteCost 的模型偏低；
-    // DS 系列没有 cacheWriteCost，回填值与落库时一致。
-    const records = index
-      ? result.records.map((r) => (r.costUsd == null && r.model
-        ? {
-            ...r,
-            costUsd: costFromCatalog(index, r.model, {
-              inputTokens: r.inputTokens,
-              cachedInputTokens: r.cachedTokens,
-              outputTokens: r.outputTokens,
-            }, new Date(r.ts)),
-          }
-        : r))
-      : result.records;
+    // 回填与聚合统一走 resolver：costUsd 为 null 的历史行按记录时刻重算；
+    // summary 覆盖全部匹配项而非当前页，翻页时合计不会跳变。
     sendJSON(res, 200, {
-      ...result,
-      records,
+      ...queryRecords(parseFilters(url), makeCostResolver()),
       maxRecords: getMaxRecords(),
       recordCount: getRecordCount(),
       persist: getPersistStatus(),

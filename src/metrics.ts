@@ -68,11 +68,26 @@ export interface UsageFilters {
   offset?: number | string;
 }
 
+/**
+ * 费用解析器：记录自带的 costUsd 可能为 null（落库时定价目录未就绪，或模型当时不在目录）。
+ * 由调用方（webui/routes）注入按记录时刻回填的逻辑，metrics 本身不依赖 pricing ——
+ * 纯函数聚合不应拖进定价模块（那会连带 version.ts 的定时器）。
+ */
+export type CostResolver = (rec: UsageRecord) => number | null;
+
+/** 匹配结果集的费用合计；覆盖全部匹配项而非当前页，翻页时合计不会跳变。 */
+export interface QuerySummary {
+  costUsd: number;
+  pricedRecords: number;
+  unpricedRecords: number;
+}
+
 export interface QueryRecordsResult {
   total: number;
   limit: number;
   offset: number;
   records: UsageRecord[];
+  summary: QuerySummary;
 }
 
 export interface ModelUsageSummary {
@@ -81,6 +96,8 @@ export interface ModelUsageSummary {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  costUsd: number;
+  unpricedRequests: number;
 }
 
 export interface KeyUsageSummary {
@@ -96,6 +113,8 @@ export interface KeyUsageSummary {
   firstSeen: string;
   lastSeen: string;
   byModel: ModelUsageSummary[];
+  costUsd: number;
+  unpricedRequests: number;
 }
 
 export interface UsageTotals {
@@ -107,6 +126,8 @@ export interface UsageTotals {
   outputTokens: number;
   cachedTokens: number;
   avgDurationMs: number;
+  costUsd: number;
+  unpricedRequests: number;
 }
 
 export interface UsageSummaryResult {
@@ -412,19 +433,28 @@ function matches(rec: UsageRecord, f: UsageFilters): boolean {
 
 /**
  * 查询明细（最新在前）。
+ * `costOf` 缺省时直接用记录自带的 costUsd（不回填）。
  */
-export function queryRecords(filters: UsageFilters = {}): QueryRecordsResult {
+export function queryRecords(filters: UsageFilters = {}, costOf?: CostResolver): QueryRecordsResult {
   const limit = clampInt(filters.limit, 100, 1, 1000);
   const offset = clampInt(filters.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const resolve = costOf || ((r: UsageRecord) => r.costUsd);
   // 单遍遍历：只保留当前页，不物化全部匹配项（上限可配到 1,000,000 条）
   const records: UsageRecord[] = [];
+  const summary: QuerySummary = { costUsd: 0, pricedRecords: 0, unpricedRecords: 0 };
   let total = 0;
   forEachNewestFirst((rec) => {
     if (!matches(rec, filters)) return;
-    if (total >= offset && records.length < limit) records.push(rec);
+    const cost = resolve(rec);
+    if (cost == null) summary.unpricedRecords++;
+    else { summary.costUsd += cost; summary.pricedRecords++; }
+    if (total >= offset && records.length < limit) {
+      // 回填出的费用要落到展示对象上；UsageRecord 是 frozen 的，只能新建一份
+      records.push(cost == null || cost === rec.costUsd ? rec : Object.freeze({ ...rec, costUsd: cost }));
+    }
     total++;
   });
-  return { total, limit, offset, records };
+  return { total, limit, offset, records, summary };
 }
 
 function clampInt(v: number | string | undefined, fallback: number, min: number, max: number): number {
@@ -447,17 +477,23 @@ interface InternalKeyBucket {
   firstSeen: string;
   lastSeen: string;
   models: Map<string, ModelUsageSummary>;
+  costUsd: number;
+  unpricedRequests: number;
 }
 
 /**
  * 按 API Key 聚合（最新活跃在前）。
+ * `costOf` 缺省时直接用记录自带的 costUsd（不回填）。
  */
-export function summarizeByKey(filters: { since?: string } = {}): UsageSummaryResult {
+export function summarizeByKey(
+  filters: { since?: string; costOf?: CostResolver } = {},
+): UsageSummaryResult {
   const byKey = new Map<string, InternalKeyBucket>();
+  const resolve = filters.costOf || ((r: UsageRecord) => r.costUsd);
   const totals = {
     requests: 0, ok: 0, failed: 0, aborted: 0,
     inputTokens: 0, outputTokens: 0, cachedTokens: 0,
-    totalDurationMs: 0,
+    totalDurationMs: 0, costUsd: 0, unpricedRequests: 0,
   };
 
   forEachNewestFirst((rec) => {
@@ -470,9 +506,12 @@ export function summarizeByKey(filters: { since?: string } = {}): UsageSummaryRe
         totalDurationMs: 0, avgDurationMs: 0,
         firstSeen: rec.ts, lastSeen: rec.ts,
         models: new Map(),
+        costUsd: 0, unpricedRequests: 0,
       };
       byKey.set(rec.key, s);
     }
+    // 一条记录只解析一次，key / model / totals 三处共用同一个值
+    const cost = resolve(rec);
     s.requests++;
     if (rec.outcome === 'ok') s.ok++;
     else if (rec.outcome === 'client_aborted') s.aborted++;
@@ -481,19 +520,26 @@ export function summarizeByKey(filters: { since?: string } = {}): UsageSummaryRe
     s.outputTokens += rec.outputTokens;
     s.cachedTokens += rec.cachedTokens;
     s.totalDurationMs += rec.durationMs;
+    if (cost == null) s.unpricedRequests++;
+    else s.costUsd += cost;
     if (rec.ts > s.lastSeen) s.lastSeen = rec.ts;
     if (rec.ts < s.firstSeen) s.firstSeen = rec.ts;
 
     const modelKey = rec.model || '(unknown)';
     let m = s.models.get(modelKey);
     if (!m) {
-      m = { model: modelKey, requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+      m = {
+        model: modelKey, requests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0,
+        costUsd: 0, unpricedRequests: 0,
+      };
       s.models.set(modelKey, m);
     }
     m.requests++;
     m.inputTokens += rec.inputTokens;
     m.outputTokens += rec.outputTokens;
     m.cachedTokens += rec.cachedTokens;
+    if (cost == null) m.unpricedRequests++;
+    else m.costUsd += cost;
 
     totals.requests++;
     if (rec.outcome === 'ok') totals.ok++;
@@ -503,6 +549,8 @@ export function summarizeByKey(filters: { since?: string } = {}): UsageSummaryRe
     totals.outputTokens += rec.outputTokens;
     totals.cachedTokens += rec.cachedTokens;
     totals.totalDurationMs += rec.durationMs;
+    if (cost == null) totals.unpricedRequests++;
+    else totals.costUsd += cost;
   });
 
   const keys: KeyUsageSummary[] = [...byKey.values()].map((s) => {
@@ -523,6 +571,8 @@ export function summarizeByKey(filters: { since?: string } = {}): UsageSummaryRe
     outputTokens: totals.outputTokens,
     cachedTokens: totals.cachedTokens,
     avgDurationMs: totals.requests ? Math.round(totals.totalDurationMs / totals.requests) : 0,
+    costUsd: totals.costUsd,
+    unpricedRequests: totals.unpricedRequests,
   };
 
   return { keys, totals: totalsOut, recordCount: count, maxRecords };
