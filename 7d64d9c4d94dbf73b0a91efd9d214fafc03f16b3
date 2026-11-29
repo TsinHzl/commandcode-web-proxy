@@ -1,0 +1,29 @@
+CLAUDE.md
+  c3656d9b931f3182 31,51-55
+test/pricing.test.ts
+  c3656d9b931f3182 3-4,34-35,37-38,56-170
+src/webui/app.js
+  c3656d9b931f3182 218
+src/pricing.ts
+  c3656d9b931f3182 8-16,50-97,156-157,163-166,171,180-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "7d64d9c4d94dbf73b0a91efd9d214fafc03f16b3",
+  "prompts": {
+    "c3656d9b931f3182": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abdc6985-9757-49d3-8424-1e2804620cb1",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 216,
+      "total_deletions": 12,
+      "accepted_lines": 211,
+      "overriden_lines": 0
+    }
+  }
+}
