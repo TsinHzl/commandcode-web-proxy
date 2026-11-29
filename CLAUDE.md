@@ -28,7 +28,7 @@ curl -s localhost:3050/health   # 探活；默认监听 0.0.0.0:3050，/ui 是�
 
 - `src/chat/` 是 `handler.ts` + `translator.ts`（chat 本身就是公共中间语言，没有 convert 层）；`src/anthropic/`、`src/responses/` 是 `convert.ts`（入站协议 → OpenAI 中间态）+ `handler.ts`（读 body / 建 CC 请求 / 错误映射）+ `stream.ts`（CC NDJSON → 目标协议 SSE）。新增协议入口按此结构复制，并在 `server.ts` 注册路由。**上游闪断重试循环只存在于 `chat/handler.ts`**（`attemptLoop`），另两条入口没有重试。
 - OpenAI 请求形态是三种协议的公共中间语言：Anthropic / Responses 都先 convert 成 OpenAI 请求再统一走 `buildCcRequest`。改 CC 信封行为只需改 `cc-request.ts`。
-- 横切模块：`config.ts`（启动时一次性求值）、`errors.ts`（CC 状态码 / 事件错误映射）、`finish.ts`（finishReason 归一化与截断判定）、`http.ts`（读 body / 背压 / idle watchdog）、`usage.ts`（token 口径）、`session.ts` + `fingerprint.ts`（设备指纹与 lifecycle 预请求）、`version.ts`（协议版本钉死 + npm 漂移告警）、`pricing.ts`（目录定价估算）、`models.ts`（`/v1/models`，Provider 拉取失败回退内置清单）、`state.ts`（跨请求超时计数）、`metrics.ts` + `webui/`。
+- 横切模块：`config.ts`（启动时一次性求值）、`errors.ts`（CC 状态码 / 事件错误映射）、`finish.ts`（finishReason 归一化与截断判定）、`http.ts`（读 body / 背压 / idle watchdog）、`usage.ts`（token 口径）、`session.ts` + `fingerprint.ts`（设备指纹与 lifecycle 预请求）、`version.ts`（协议版本钉死 + npm 漂移告警）、`pricing.ts`（目录定价估算，含 DeepSeek 高峰/非高峰分时）、`models.ts`（`/v1/models`，Provider 拉取失败回退内置清单）、`state.ts`（跨请求超时计数）、`metrics.ts` + `webui/`。
 
 ## 必须知道的行为约束
 
@@ -47,6 +47,11 @@ curl -s localhost:3050/health   # 探活；默认监听 0.0.0.0:3050，/ui 是�
 - 设备指纹由 apiKey 确定性派生（`generateFingerprint`），不是随机值。改成随机或按桶取模会导致设备身份漂移 / 多账号共用指纹，是上游可观测的信号。换身份只能用 `CC_FINGERPRINT_SALT`。
 - `DEVICE_PROFILE` 同时供 `config.environment` / `workingDir` / `x-project-slug` / 指纹使用，改一处要保证四处自洽。
 - `config.json` 只覆盖 `ProxyConfig` 字段（端口、上游地址、指纹、usage、admin 等），环境变量优先；`loadConfig()` 启动时一次性求值，新字段要同时改 `loadConfig()` 默认值与 `config.json`。**数值上限类**开关是纯环境变量、各自在模块顶层求值：`CC_MAX_BODY_MB`、`CC_STREAM_IDLE_MS` / `CC_NONSTREAM_IDLE_MS`、`CC_MAX_INFLIGHT`、`CC_UPSTREAM_RETRY_MAX` / `CC_UPSTREAM_RETRY_BASE_MS`、`CC_CLIENT_DRAIN_TIMEOUT_MS`、`CC_KEEPALIVE_TIMEOUT_MS`（`server.ts`）、`CC_MAX_TOOL_IMAGE_MB`（`responses/convert.ts`）。`metrics.ts` 的容量与持久化路径同样在模块加载时求值，测试必须用子进程隔离配置（见 `test/metrics-persist.test.ts`）。
+
+**定价口径**
+- `pricing.ts` 的费用是**估算值**，非账单扣费。目录端点 `/provider/v1/models?view=client` 的 `pricing` 即**非高峰**价；DeepSeek 5 个模型（`TIME_OF_DAY_MODELS`）在北京时间（UTC+8）工作日 09–12 / 14–18 按 ×2 计费，其余时段与其余模型同价。目录端点**不返回**分时字段，规则写死在模块内，新增分时模型必须同步登记 `TIME_OF_DAY_MODELS`，注意 `deepseek-v4-flash-fast` 与 `deepseek-v4.1-flash-ultrafast` 名字相近但无分时价。
+- 时段判定用固定 UTC+8 偏移，不读进程本地时区（Docker 默认 UTC 会让同一请求算出不同费用）。
+- token 拆分：`cacheWrite`（按 `cacheWriteCost`，缺失回落 `inputCost`）+ `cacheRead` + 其余按 `inputCost`，三者互斥；`inputTokens` 是含缓存的总数。
 
 **资源**
 - 请求体在转发前存在 5~6 份副本（chunks / concat / utf8 字符串 / JSON 对象树 / 重建对象树 / 序列化体），默认 100MB 上限意味着单请求最坏约 550MB。不要下调默认上限（多模态长会话真实存在），并发约束优先用 `CC_MAX_INFLIGHT` 或反代 `limit_conn`。

@@ -215,7 +215,7 @@
       el('td', { class: 'num', text: fmtInt(r.inputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.outputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.cachedTokens) }),
-      el('td', { class: 'num', title: '按模型目录定价估算，非账单扣费', text: fmtCost(r.costUsd) }),
+      el('td', { class: 'num', title: '按模型目录定价估算，非账单扣费；DeepSeek 系列已按北京时间高峰/非高峰计费', text: fmtCost(r.costUsd) }),
       el('td', { class: 'num', text: fmtMs(r.durationMs) }),
       el('td', { class: 'mono', text: r.clientIp || '-' }),
       el('td', { class: 'truncate', title: r.userAgent || '', text: r.userAgent || '-' }),
