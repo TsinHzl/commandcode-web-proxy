@@ -140,12 +140,23 @@ export interface UsageSummaryResult {
   maxRecords: number;
 }
 
+/**
+ * 单个自然月的汇总（键为 `YYYY-MM`，按记录 ts 的 UTC 时刻归属）。
+ * 与 total 汇总同构，便于前端复用同一套卡片与表格渲染。
+ */
+export interface MonthlyUsageSummary extends UsageSummaryResult {
+  /** 该月对应的 `YYYY-MM`。 */
+  month: string;
+  /** 该月是否完整落在可查询范围内（早于 12 个月前的月份会被截断）。 */
+  available: boolean;
+}
+
 export interface PersistStatus {
   state: 'off' | 'disabled' | 'active';
   file: string;
 }
 
-const DEFAULT_MAX_RECORDS = 5000;
+const DEFAULT_MAX_RECORDS = 200000;
 const MAX_ALLOWED_RECORDS = 1000000;
 
 const maxRecords: number = (() => {
@@ -494,10 +505,23 @@ interface InternalKeyBucket {
  * `costOf` 缺省时直接用记录自带的 costUsd（不回填）。
  */
 export function summarizeByKey(
-  filters: { since?: string; costOf?: CostResolver } = {},
+  filters: {
+    since?: string;
+    /** 左闭（含）。与 `since` 二选一，用于按自然月区间聚合。 */
+    sinceMs?: number;
+    /** 右开（不含）。与 `sinceMs` 配对使用。 */
+    untilMs?: number;
+    costOf?: CostResolver;
+  } = {},
 ): UsageSummaryResult {
   const byKey = new Map<string, InternalKeyBucket>();
   const resolve = filters.costOf || ((r: UsageRecord) => r.costUsd);
+  // since（ISO 字符串）用于既有调用方；sinceMs/untilMs 用于按月区间（左闭右开）。
+  // 两者都只在遍历时读一次，不额外物化中间集合。
+  const sinceMs = filters.sinceMs !== undefined
+    ? filters.sinceMs
+    : (filters.since ? Date.parse(filters.since) : null);
+  const untilMs = filters.untilMs !== undefined ? filters.untilMs : null;
   const totals = {
     requests: 0, ok: 0, failed: 0, aborted: 0,
     inputTokens: 0, outputTokens: 0, cachedTokens: 0,
@@ -505,7 +529,9 @@ export function summarizeByKey(
   };
 
   forEachNewestFirst((rec) => {
-    if (filters.since && Date.parse(rec.ts) < Date.parse(filters.since)) return;
+    const ts = Date.parse(rec.ts);
+    if (sinceMs !== null && ts < sinceMs) return;
+    if (untilMs !== null && ts >= untilMs) return;
     let s = byKey.get(rec.key);
     if (!s) {
       s = {
@@ -584,6 +610,73 @@ export function summarizeByKey(
   };
 
   return { keys, totals: totalsOut, recordCount: count, maxRecords };
+}
+
+// ── 按月统计 ─────────────────────────────────────────
+// 记录归属月份用 **UTC** 的 YYYY-MM：usage.ts 的 ts 本身就是 ISO UTC 字符串，
+// 用本地时区切分会让同一批记录在不同部署（Docker 默认 UTC、本地 UTC+8）落到不同月份。
+const MONTHS_BACK = 12;
+
+/** 某个 Date 的 UTC 月份键，如 `2026-11`。 */
+export function monthKeyOf(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * 可查询窗口：当前月往回 12 个自然月（含当前月）的 YYYY-MM 集合。
+ * 用于校验请求的月份是否在允许范围内 —— 注意这与「有数据的月份」是两件事：
+ * 上个月完全没请求也是合法查询目标（应返回空汇总，而不是 400）。
+ */
+export function allowedMonthKeys(now: Date = new Date()): Set<string> {
+  const allowed = new Set<string>();
+  for (let i = 0; i < MONTHS_BACK; i++) {
+    allowed.add(monthKeyOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))));
+  }
+  return allowed;
+}
+
+/**
+ * 可查询且有数据的月份列表，倒序；额外保证当前月始终在列表里
+ * （否则用户打开页面默认落到「上个月」，与「默认展示当前月」的预期不符）。
+ */
+export function listAvailableMonths(now: Date = new Date()): string[] {
+  const allowed = allowedMonthKeys(now);
+  const seen = new Set<string>([monthKeyOf(now)]);
+  forEachNewestFirst((rec) => {
+    const m = rec.ts.slice(0, 7);   // ISO 字符串前 7 位即 YYYY-MM
+    if (allowed.has(m)) seen.add(m);
+  });
+  // YYYY-MM 可直接按字符串降序比较
+  return [...seen].sort((a, b) => (a < b ? 1 : -1));
+}
+
+/**
+ * 汇总某个月（`YYYY-MM`）的用量。月份不合法或超出 12 个月窗口时返回 null。
+ * 复用 summarizeByKey 的全部维度，只是先把范围限定在该月。
+ */
+export function summarizeByMonth(
+  month: string,
+  options: { now?: Date; costOf?: CostResolver } = {},
+): MonthlyUsageSummary | null {
+  if (!/^\d{4}-\d{2}$/.test(month)) return null;
+  const now = options.now || new Date();
+  // 用「允许窗口」而非「有数据的月份」校验：窗口内某月零请求是合法的，应返回空汇总
+  if (!allowedMonthKeys(now).has(month)) return null;
+
+  // 复用 summarizeByKey：它的 since 是下界，这里用月份区间的**起止**配合一次遍历，
+  // 避免为按月统计再写一套聚合逻辑（两套逻辑迟早会漂移）。
+  const base = summarizeByKeyRange(month, options.costOf);
+  return { ...base, month, available: true };
+}
+
+/** 内部：按月区间聚合（起止均按 UTC 月界，左闭右开）。 */
+function summarizeByKeyRange(month: string, costOf?: CostResolver): UsageSummaryResult {
+  const [y, mo] = month.split('-').map(Number);
+  return summarizeByKey({
+    costOf,
+    sinceMs: Date.UTC(y, mo - 1, 1),
+    untilMs: Date.UTC(y, mo, 1),   // 下个月 1 号 00:00Z
+  });
 }
 
 /**

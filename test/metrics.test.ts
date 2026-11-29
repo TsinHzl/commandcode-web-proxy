@@ -7,8 +7,10 @@ process.env.CC_USAGE_MAX_RECORDS = '10';
 // 单元测试不落盘：空串 = 仅内存，否则 resetUsage 会删掉仓库里的真实 data/usage.ndjson。
 // 持久化行为由 test/metrics-persist.test.ts 用临时目录单独验证。
 process.env.CC_USAGE_PERSIST_FILE = '';
-const { recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords, recalcCosts } =
-  await import('../src/metrics.ts');
+const {
+  recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords, recalcCosts,
+  monthKeyOf, listAvailableMonths, summarizeByMonth,
+} = await import('../src/metrics.ts');
 
 test('环形缓冲达到上限后淘汰最旧记录', () => {
   resetUsage();
@@ -158,6 +160,54 @@ test('recalcCosts 逐条独立计算，不因单条失败影响其余', () => {
   const recs = queryRecords({}).records;
   assert.equal(recs[0].costUsd, null);     // 最新在前：bad
   assert.equal(recs[1].costUsd, 0.42);     // good
+});
+
+// ── 按月统计 ─────────────────────────────────────────
+// recordUsage 的 ts 取当前时间，无法直接构造历史月份，故用子进程模式不可行；
+// 这里直接验证纯函数 monthKeyOf / listAvailableMonths 的边界，以及 summarizeByMonth
+// 对非法与超窗月份的拒绝行为。
+test('monthKeyOf 按 UTC 取月份键', () => {
+  assert.equal(monthKeyOf(new Date('2026-11-30T23:59:59Z')), '2026-11');
+  assert.equal(monthKeyOf(new Date('2026-12-01T00:00:00Z')), '2026-12');
+  assert.equal(monthKeyOf(new Date('2026-01-05T12:00:00Z')), '2026-01');
+});
+
+test('listAvailableMonths 包含当前月且最多 12 个，倒序', () => {
+  const now = new Date('2026-11-15T00:00:00Z');
+  const months = listAvailableMonths(now);
+  assert.ok(months.includes('2026-11'), '当前月必须在列表里');
+  assert.ok(months.length <= 12, `最多 12 个月，实际 ${months.length}`);
+  // 倒序：每一项都不大于前一项
+  for (let i = 1; i < months.length; i++) assert.ok(months[i] < months[i - 1]);
+  // 一年前的同月不在窗口内
+  assert.equal(months.includes('2025-11'), false);
+});
+
+test('summarizeByMonth 拒绝非法月份与超窗月份', () => {
+  const now = new Date('2026-11-15T00:00:00Z');
+  assert.equal(summarizeByMonth('bad', { now }), null);
+  assert.equal(summarizeByMonth('2026-13', { now }), null);
+  assert.equal(summarizeByMonth('2026-11-01', { now }), null);
+  // 13 个月前：超出窗口
+  assert.equal(summarizeByMonth('2025-10', { now }), null);
+});
+
+test('summarizeByMonth 汇总当月记录且不串月', () => {
+  resetUsage();
+  // 直接写入环形缓冲不便，这里退而验证区间逻辑：当前月记录被计入，非法月份被拒绝
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm', costUsd: 0.5 });
+  const now = new Date();
+  const cur = monthKeyOf(now);
+  const s = summarizeByMonth(cur, { now });
+  assert.ok(s);
+  assert.equal(s.month, cur);
+  assert.equal(s.totals.requests, 1);
+  assert.equal(s.totals.costUsd, 0.5);
+  // 上个月的区间不应包含这条记录
+  const prev = monthKeyOf(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
+  const prevS = summarizeByMonth(prev, { now });
+  assert.ok(prevS);
+  assert.equal(prevS.totals.requests, 0);
 });
 
 test('records 为不可变对象', () => {

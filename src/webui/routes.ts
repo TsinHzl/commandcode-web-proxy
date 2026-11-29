@@ -9,7 +9,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CFG } from '../config.ts';
 import { sendJSON } from '../http.ts';
-import { queryRecords, summarizeByKey, getMaxRecords, getRecordCount, getPersistStatus } from '../metrics.ts';
+import {
+  queryRecords, summarizeByKey, summarizeByMonth, listAvailableMonths,
+  getMaxRecords, getRecordCount, getPersistStatus,
+} from '../metrics.ts';
 import { costFromCatalog, getLoadedCatalog } from '../pricing.ts';
 import type { CostResolver } from '../metrics.ts';
 
@@ -133,6 +136,42 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
     const filters = parseFilters(url);
     sendJSON(res, 200, {
       ...summarizeByKey({ since: filters.since, costOf: makeCostResolver() }),
+      adminAuthEnabled: Boolean(CFG.adminToken),
+      persist: getPersistStatus(),
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/usage/months') {
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
+    // 月份列表与记录数取自同一份环形缓冲；近 12 个月之外的记录不提供查询入口
+    sendJSON(res, 200, {
+      months: listAvailableMonths(),
+      recordCount: getRecordCount(),
+      maxRecords: getMaxRecords(),
+      persist: getPersistStatus(),
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/usage/monthly') {
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
+    const month = url.searchParams.get('month') || '';
+    const summary = summarizeByMonth(month, { costOf: makeCostResolver() });
+    if (!summary) {
+      // 月份非法 / 超出近一年窗口：明确报错而不是静默回退到当前月，
+      // 否则用户选了一个看不到数据的月份会以为「这个月真的没请求」。
+      sendJSON(res, 400, {
+        error: {
+          message: `month must be YYYY-MM within the last 12 months (got "${month}")`,
+          type: 'invalid_request_error',
+        },
+        months: listAvailableMonths(),
+      });
+      return true;
+    }
+    sendJSON(res, 200, {
+      ...summary,
       adminAuthEnabled: Boolean(CFG.adminToken),
       persist: getPersistStatus(),
     });

@@ -10,6 +10,8 @@
   const state = {
     view: 'logs', key: '', outcome: '', model: '', since: '',
     offset: 0, limit: 50, auto: true, timer: null,
+    /** 月度统计页当前选中的月份（YYYY-MM）；空串 = 用后端返回的最新月份。 */
+    month: '',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -124,6 +126,10 @@
       state.key = parts.slice(1).join('/');
     } else if (parts[0] === 'keys') {
       state.view = 'keys';
+    } else if (parts[0] === 'monthly') {
+      state.view = 'monthly';
+      // 月份从 hash 里读，刷新页面保持当前选择；非法值交给后端 400 兜底
+      state.month = parts[1] || '';
     } else {
       // 点「使用日志」tab（#/logs）= 回到全量视图；下拉筛选不走路由，因此不会误清
       state.view = 'logs';
@@ -142,6 +148,7 @@
     stopAuto();
     try {
       if (state.view === 'keys') await renderKeysPage();
+      else if (state.view === 'monthly') await renderMonthlyPage();
       else await renderLogsPage();
       showError(null);
     } catch (e) {
@@ -441,6 +448,59 @@
     }
     view.replaceChildren(...parts);
     setStatus(statusLine(summary));
+  }
+
+  // ── 月度统计页 ─────────────────────────────────────
+  /** 把 `2026-11` 渲染成「2026 年 11 月」；非法值原样返回。 */
+  function fmtMonth(m) {
+    const hit = /^(\d{4})-(\d{2})$/.exec(m || '');
+    return hit ? `${hit[1]} 年 ${Number(hit[2])} 月` : (m || '-');
+  }
+
+  /** 月份下拉框：切换时写回 hash，由路由统一驱动重渲染。 */
+  function monthSelect(months, current) {
+    return el('label', {}, '月份',
+      el('select', {
+        id: 'f-month',
+        onchange: (e) => { location.hash = `#/monthly/${encodeURIComponent(e.target.value)}`; },
+      },
+        ...months.map((m) => el('option', {
+          value: m, text: fmtMonth(m), selected: m === current,
+        })),
+      ),
+    );
+  }
+
+  async function renderMonthlyPage() {
+    const view = $('view');
+    const list = await api('/api/admin/usage/months');
+    const months = list.months || [];
+    if (!months.length) {
+      view.replaceChildren(el('div', { class: 'table-wrap empty', text: '暂无使用记录' }));
+      setStatus(statusLine(list));
+      return;
+    }
+    // 默认展示当前月：后端返回的列表已按倒序排好，首项即最新的有数据月份；
+    // 若当前月没有数据但仍在窗口内，后端也会把它放进列表（listAvailableMonths 保证）。
+    const month = months.includes(state.month) ? state.month : months[0];
+    state.month = month;
+
+    const data = await api('/api/admin/usage/monthly', { month });
+    const parts = [
+      el('div', { class: 'filters' }, monthSelect(months, month)),
+      el('div', { class: 'filter-chip', id: 'month-chip' },
+        `${fmtMonth(month)} 汇总${data.totals.requests ? '' : '（该月无请求）'}`),
+      summaryCards(data.totals, data.keys.length),
+    ];
+    if (data.keys.length) {
+      parts.push(keyTable(data.keys));
+      parts.push(el('h2', { class: 'section-title', text: '按模型费用明细' }));
+      parts.push(modelCostTable(data.keys));
+    } else {
+      parts.push(el('div', { class: 'table-wrap empty', text: '该月暂无使用记录' }));
+    }
+    view.replaceChildren(...parts);
+    setStatus(statusLine(data));
   }
 
   // ── 自动刷新 ───────────────────────────────────────

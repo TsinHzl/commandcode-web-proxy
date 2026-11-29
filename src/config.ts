@@ -49,7 +49,7 @@ export function loadConfig(): ProxyConfig {
     emptySystemPlaceholder: true, // 无 system prompt 时发空格占位，阻止 CC 上游注入 ~7.5K token 默认提示词（issue #17）
     upstreamProxy: '',            // 上游 HTTP 代理，如 http://127.0.0.1:7890（issue #18）
     adminToken: '',               // Web UI / 统计 API 的访问令牌；留空 = 不鉴权（与现有代理无本地鉴权一致）
-    usageMaxRecords: 5000,        // 使用日志内存环形缓冲上限（条）
+    usageMaxRecords: 200000,      // 使用日志内存环形缓冲上限（条）；约 300B/条 → 60MB
     usagePersistFile: 'data/usage.ndjson', // 使用日志持久化文件（NDJSON 追加写）；留空 = 仅内存
   };
 
