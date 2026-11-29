@@ -9,7 +9,7 @@
   const AUTO_REFRESH_MS = 5000;
   const state = {
     view: 'logs', key: '', outcome: '', model: '', since: '',
-    offset: 0, limit: 50, auto: true, timer: null,
+    offset: 0, limit: 100, auto: true, timer: null,
     /** 月度统计页当前选中的月份（YYYY-MM）；空串 = 用后端返回的最新月份。 */
     month: '',
   };
@@ -240,25 +240,67 @@
     return el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
   }
 
-  function pager(total) {
-    // 过滤后总数变小可能让 offset 越界：回落到最后一页，避免出现「当前 101-5」
-    if (total > 0 && state.offset >= total) {
-      state.offset = Math.max(0, Math.floor((total - 1) / state.limit) * state.limit);
+  /** 跳到第 n 页（1 起）。越界由 pager 的钳制保证不会发生。 */
+  function goToPage(n) {
+    state.offset = Math.max(0, (n - 1) * state.limit);
+    refreshLogData().catch(showError);
+  }
+
+  /**
+   * 页码序列：始终含首页与末页，当前页左右各 1 页，中间空缺用 '…' 占位。
+   * 例：共 10 页、当前第 5 页 → 1 … 4 5 6 … 10；共 3 页 → 1 2 3。
+   */
+  function pageNumbers(current, totalPages) {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
-    const from = total ? state.offset + 1 : 0;
-    const to = Math.min(state.offset + state.limit, total);
+    const out = [1];
+    const start = Math.max(2, current - 1);
+    const end = Math.min(totalPages - 1, current + 1);
+    if (start > 2) out.push('…');
+    for (let i = start; i <= end; i++) out.push(i);
+    if (end < totalPages - 1) out.push('…');
+    out.push(totalPages);
+    return out;
+  }
+
+  function pager(total) {
+    const totalPages = Math.max(1, Math.ceil(total / state.limit));
+    // 过滤后总数变小可能让 offset 越界：钳制到有效页，避免出现空白页
+    let current = Math.floor(state.offset / state.limit) + 1;
+    if (current > totalPages) {
+      current = totalPages;
+      state.offset = (totalPages - 1) * state.limit;
+    }
+
+    const pages = pageNumbers(current, totalPages).map((p) => (
+      p === '…'
+        ? el('span', { class: 'page-gap', text: '…' })
+        : el('button', {
+          type: 'button',
+          class: 'page-num' + (p === current ? ' active' : ''),
+          text: String(p),
+          title: `第 ${p} 页`,
+          onclick: () => { if (p !== current) goToPage(p); },
+        })
+    ));
+
     return el('div', { class: 'pager' },
-      el('span', { text: `共 ${fmtInt(total)} 条 · 当前 ${from}-${to}` }),
-      el('span', { class: 'btns' },
+      el('span', { class: 'pager-total', text: `共 ${fmtInt(total)} 条记录` }),
+      el('span', { class: 'page-nav' },
         el('button', {
-          type: 'button', disabled: state.offset <= 0, text: '上一页',
-          onclick: () => { state.offset = Math.max(0, state.offset - state.limit); refreshLogData().catch(showError); },
+          type: 'button', class: 'page-arrow', 'aria-label': '上一页',
+          disabled: current <= 1, text: '‹',
+          onclick: () => goToPage(current - 1),
         }),
+        ...pages,
         el('button', {
-          type: 'button', disabled: to >= total, text: '下一页',
-          onclick: () => { state.offset += state.limit; refreshLogData().catch(showError); },
+          type: 'button', class: 'page-arrow', 'aria-label': '下一页',
+          disabled: current >= totalPages, text: '›',
+          onclick: () => goToPage(current + 1),
         }),
       ),
+      el('span', { class: 'pager-size', text: `每页 ${state.limit}` }),
     );
   }
 

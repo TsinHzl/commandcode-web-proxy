@@ -203,13 +203,39 @@ td.truncate { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .pager {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 2px;
+  justify-content: center;
+  gap: 20px;
+  padding: 14px 2px;
   color: var(--muted);
   font-size: 13px;
+  flex-wrap: wrap;
 }
-.pager .btns { display: flex; gap: 8px; }
+
+.pager .page-nav { display: flex; align-items: center; gap: 4px; }
+
+.pager button {
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 8px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.pager button:hover:not(:disabled):not(.active) { background: var(--row-hover); }
+.pager button:disabled { color: var(--border); cursor: default; }
+
+/* 当前页：淡色圆角底 + 加粗 */
+.pager .page-num.active {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  font-weight: 700;
+  cursor: default;
+}
+
+.pager .page-gap { min-width: 20px; text-align: center; }
+.pager .pager-total, .pager .pager-size { white-space: nowrap; }
 
 .footer { padding: 0 20px 24px; color: var(--muted); font-size: 12px; }
 
