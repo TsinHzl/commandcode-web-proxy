@@ -1,0 +1,27 @@
+src/pricing.ts
+  c3656d9b931f3182 201-209
+src/server.ts
+  c3656d9b931f3182 13,76-81
+src/webui/routes.ts
+  c3656d9b931f3182 13,121-139,141-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "7d8914c4c839d3d537680b594ac43aa180c0d795",
+  "prompts": {
+    "c3656d9b931f3182": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abdc6985-9757-49d3-8424-1e2804620cb1",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 38,
+      "total_deletions": 2,
+      "accepted_lines": 38,
+      "overriden_lines": 0
+    }
+  }
+}
