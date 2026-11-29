@@ -1,0 +1,25 @@
+src/webui/app.js
+  c3656d9b931f3182 12,243-266,268-273,275-287,289-290,292-294,296,298-300,303
+src/webui/styles.css
+  c3656d9b931f3182 206-208,211,213-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "80120972dfc1a8aa306dc6d2b1de0c12b1fe9969",
+  "prompts": {
+    "c3656d9b931f3182": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abdc6985-9757-49d3-8424-1e2804620cb1",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 84,
+      "total_deletions": 16,
+      "accepted_lines": 84,
+      "overriden_lines": 0
+    }
+  }
+}
