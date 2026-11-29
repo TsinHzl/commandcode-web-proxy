@@ -99,11 +99,19 @@ test('summarizeByKey 聚合费用并统计未定价条数', () => {
 
 test('queryRecords 的 summary 覆盖全部匹配项而非当前页', () => {
   resetUsage();
-  for (let i = 0; i < 5; i++) recordUsage({ key: 'k', outcome: 'ok', status: 200, costUsd: 0.001 });
+  for (let i = 0; i < 5; i++) {
+    recordUsage({
+      key: 'k', outcome: 'ok', status: 200, costUsd: 0.001,
+      inputTokens: 10, outputTokens: 3,
+    });
+  }
   const page = queryRecords({ limit: 2 });
   assert.equal(page.records.length, 2);
   assert.equal(page.summary.pricedRecords, 5);
   assert.ok(Math.abs(page.summary.costUsd - 0.005) < 1e-12);
+  // token 合计同样覆盖全部 5 条，不是只算当前页的 2 条
+  assert.equal(page.summary.inputTokens, 50);
+  assert.equal(page.summary.outputTokens, 15);
 });
 
 test('costOf resolver 回填 null 费用且不改动原记录', () => {

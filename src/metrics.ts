@@ -83,6 +83,9 @@ export interface QuerySummary {
   costUsd: number;
   pricedRecords: number;
   unpricedRecords: number;
+  /** token 合计，与 costUsd 同口径：覆盖全部匹配项，翻页不跳变。 */
+  inputTokens: number;
+  outputTokens: number;
 }
 
 export interface QueryRecordsResult {
@@ -460,13 +463,18 @@ export function queryRecords(filters: UsageFilters = {}, costOf?: CostResolver):
   const resolve = costOf || ((r: UsageRecord) => r.costUsd);
   // 单遍遍历：只保留当前页，不物化全部匹配项（上限可配到 1,000,000 条）
   const records: UsageRecord[] = [];
-  const summary: QuerySummary = { costUsd: 0, pricedRecords: 0, unpricedRecords: 0 };
+  const summary: QuerySummary = {
+    costUsd: 0, pricedRecords: 0, unpricedRecords: 0,
+    inputTokens: 0, outputTokens: 0,
+  };
   let total = 0;
   forEachNewestFirst((rec) => {
     if (!matches(rec, filters)) return;
     const cost = resolve(rec);
     if (cost == null) summary.unpricedRecords++;
     else { summary.costUsd += cost; summary.pricedRecords++; }
+    summary.inputTokens += rec.inputTokens;
+    summary.outputTokens += rec.outputTokens;
     if (total >= offset && records.length < limit) {
       // 回填出的费用要落到展示对象上；UsageRecord 是 frozen 的，只能新建一份
       records.push(cost == null || cost === rec.costUsd ? rec : Object.freeze({ ...rec, costUsd: cost }));

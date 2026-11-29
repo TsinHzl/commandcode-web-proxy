@@ -84,6 +84,12 @@
   /** 未定价记录数提示：费用合计只统计已定价记录，缺口必须让用户看见。 */
   const fmtUnpriced = (n) => (n ? `（${fmtInt(n)} 条未定价）` : '');
 
+  /**
+   * 总 token = 输入 + 输出。输入已含缓存命中（CC 的 usage.inputTokens 是含缓存的总数），
+   * 所以 cachedTokens 不再单独相加，否则会重复计。
+   */
+  const fmtTotalTokens = (o) => fmtInt(Number(o.inputTokens || 0) + Number(o.outputTokens || 0));
+
   /** 费用单元格：金额 + 未定价条数。 */
   const fmtCostCell = (cost, unpriced) => el('td', {
     class: 'num',
@@ -305,10 +311,11 @@
   }
 
   function renderLogZone(zone, data) {
-    const s = data.summary || { costUsd: 0, pricedRecords: 0, unpricedRecords: 0 };
+    const s = data.summary || { costUsd: 0, pricedRecords: 0, unpricedRecords: 0, inputTokens: 0, outputTokens: 0 };
     zone.replaceChildren(
       el('div', { class: 'filter-chip', id: 'cost-chip' },
-        `当前筛选合计费用：${fmtCost(s.costUsd)}${fmtUnpriced(s.unpricedRecords)}`),
+        `当前筛选合计费用：${fmtCost(s.costUsd)}${fmtUnpriced(s.unpricedRecords)}`,
+        ` · 总 Tokens：${fmtTotalTokens(s)}`),
       data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }),
       pager(data.total),
     );
@@ -413,6 +420,7 @@
       card('成功率', `${fmtPct(totals.ok, totals.requests)}（失败 ${fmtInt(totals.failed)} / 中断 ${fmtInt(totals.aborted)}）`),
       card('输入 tokens', fmtInt(totals.inputTokens)),
       card('输出 tokens', fmtInt(totals.outputTokens)),
+      card('总 Tokens', fmtTotalTokens(totals)),
       card('平均耗时', fmtMs(totals.avgDurationMs)),
       card('总费用（估算）', `${fmtCost(totals.costUsd)}${fmtUnpriced(totals.unpricedRequests)}`),
     );
@@ -421,7 +429,7 @@
   function keyTable(keys) {
     const head = el('tr', {},
       ...cells('th', [['API Key'], ['请求', 'num'], ['成功率', 'num'], ['输入', 'num'], ['输出', 'num'],
-        ['缓存', 'num'], ['费用', 'num'], ['平均耗时', 'num'], ['最后活跃'], ['模型']]),
+        ['缓存', 'num'], ['总 Tokens', 'num'], ['费用', 'num'], ['平均耗时', 'num'], ['最后活跃'], ['模型']]),
     );
     const rows = keys.map((k) => el('tr', {
       class: 'clickable',
@@ -434,6 +442,7 @@
       el('td', { class: 'num', text: fmtInt(k.inputTokens) }),
       el('td', { class: 'num', text: fmtInt(k.outputTokens) }),
       el('td', { class: 'num', text: fmtInt(k.cachedTokens) }),
+      el('td', { class: 'num', text: fmtTotalTokens(k) }),
       fmtCostCell(k.costUsd, k.unpricedRequests),
       el('td', { class: 'num', text: fmtMs(k.avgDurationMs) }),
       el('td', { class: 'mono', text: fmtTime(k.lastSeen) }),
