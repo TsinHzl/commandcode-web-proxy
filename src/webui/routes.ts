@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { CFG } from '../config.ts';
 import { sendJSON } from '../http.ts';
 import { queryRecords, summarizeByKey, getMaxRecords, getRecordCount, getPersistStatus } from '../metrics.ts';
+import { costFromCatalog, getLoadedCatalog } from '../pricing.ts';
 import type { UsageFilters } from '../metrics.ts';
 import type { ProxyRequest } from '../types.ts';
 
@@ -117,8 +118,28 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
 
   if (pathname === '/api/admin/usage/records') {
     if (!isAuthorized(req)) { unauthorized(res); return true; }
+    const result = queryRecords(parseFilters(url));
+    const index = getLoadedCatalog();
+    // 回填 costUsd 为 null 的历史行。两类来源：① 服务重启后的首个请求，目录尚未加载
+    // 就落库了；② 当时模型不在目录。目录现已加载时按**记录自身的 ts** 重算 ——
+    // 必须用请求时刻而非当前时刻，否则历史记录会被按当下的高峰/非高峰重算。
+    // 注：cacheWrite token 未持久化，回填时按 0 处理，对带 cacheWriteCost 的模型偏低；
+    // DS 系列没有 cacheWriteCost，回填值与落库时一致。
+    const records = index
+      ? result.records.map((r) => (r.costUsd == null && r.model
+        ? {
+            ...r,
+            costUsd: costFromCatalog(index, r.model, {
+              inputTokens: r.inputTokens,
+              cachedInputTokens: r.cachedTokens,
+              outputTokens: r.outputTokens,
+            }, new Date(r.ts)),
+          }
+        : r))
+      : result.records;
     sendJSON(res, 200, {
-      ...queryRecords(parseFilters(url)),
+      ...result,
+      records,
       maxRecords: getMaxRecords(),
       recordCount: getRecordCount(),
       persist: getPersistStatus(),

@@ -10,7 +10,7 @@ import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.ts';
 import { MODELS, fetchModels } from './models.ts';
 import { nowUnix } from './util.ts';
 import { recordUsage, maskApiKey, getMaxRecords, getPersistStatus } from './metrics.ts';
-import { estimateCostUsd } from './pricing.ts';
+import { estimateCostUsd, ensureCatalog } from './pricing.ts';
 import { handleWebUiRoute } from './webui/routes.ts';
 import { handleChatCompletions } from './chat/handler.ts';
 import { handleMessages } from './anthropic/handler.ts';
@@ -72,6 +72,12 @@ function attachUsageContext(req: ProxyRequest, res: http.ServerResponse, pathnam
   };
   req.ctx = ctx;
   if (!shouldRecordUsage(pathname)) return;
+
+  // 预热定价目录：costUsd 在 finalize（finish/close）时才计算，那时再拉已经太晚 ——
+  // 服务重启后的首个请求会因 catalog 尚未加载被记成 costUsd: null（UI 显示 "-"）。
+  // 上游一次生成通常耗时数百毫秒以上，在请求开始时预热即可让目录就绪；
+  // ensureCatalog 自带 in-flight 去重与 60s 失败退避，高频请求不会打爆目录端点。
+  if (apiKey) void ensureCatalog(apiKey);
 
   let recorded = false;
   const finalize = (event: 'finish' | 'close') => {

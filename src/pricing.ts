@@ -198,6 +198,15 @@ export function costFromCatalog(
     + output * rates.outputCost) / RATE_SCALE;
 }
 
+/**
+ * 只读访问已加载的目录（不触发拉取）。
+ * 供 Web UI 查询历史记录时回填 costUsd 为 null 的行 —— 那些行多是服务重启后
+ * 首个请求目录尚未就绪时落库的，目录一旦加载就能按记录自身的时刻重算。
+ */
+export function getLoadedCatalog(): CatalogIndex | null {
+  return catalog ? catalog.index : null;
+}
+
 /** 用已加载的目录估算；目录未就绪返回 null，并后台预热。 */
 export function estimateCostUsd(model: string, usage: UsageRef | null | undefined, apiKey: string | null): number | null {
   void ensureCatalog(apiKey);
