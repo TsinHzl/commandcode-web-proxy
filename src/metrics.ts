@@ -32,6 +32,8 @@ export interface UsageRecord {
   readonly outputTokens: number;
   readonly cachedTokens: number;
   readonly costUsd: number | null;
+  /** 计算该费用所用的计费口径版本；与 pricing.COST_MODEL_VERSION 不等时启动期会重算。 */
+  readonly costVersion: number;
   readonly durationMs: number;
   readonly clientIp: string;
   readonly userAgent: string;
@@ -51,6 +53,7 @@ export interface RecordUsageInput {
   outputTokens?: number;
   cachedTokens?: number;
   costUsd?: number | null;
+  costVersion?: number;
   durationMs?: number;
   clientIp?: string;
   userAgent?: string;
@@ -240,6 +243,8 @@ function pushRestored(rec: PersistedRecord): void {
     outputTokens: Number(rec.outputTokens) || 0,
     cachedTokens: Number(rec.cachedTokens) || 0,
     costUsd: Number.isFinite(rec.costUsd) ? (rec.costUsd as number) : null,
+    // 老文件没有该字段 → 0，必然小于当前口径版本，启动期会被重算一次
+    costVersion: Number.isFinite(rec.costVersion) ? (rec.costVersion as number) : 0,
     durationMs: Number(rec.durationMs) || 0,
     clientIp: rec.clientIp || '',
     userAgent: truncate(rec.userAgent, 200),
@@ -371,6 +376,9 @@ export function recordUsage(rec: RecordUsageInput): UsageRecord {
     outputTokens: Number(rec.outputTokens) || 0,
     cachedTokens: Number(rec.cachedTokens) || 0,
     costUsd: Number.isFinite(rec.costUsd) ? (rec.costUsd as number) : null,
+    // 口径版本由调用方（server.ts）传入：metrics 不反向依赖 pricing。
+    // 缺省 0 表示「未标注口径」，下次启动会被重算。
+    costVersion: Number.isFinite(rec.costVersion) ? (rec.costVersion as number) : 0,
     durationMs: Number(rec.durationMs) || 0,
     clientIp: rec.clientIp || '',
     userAgent: truncate(rec.userAgent, 200),
@@ -576,6 +584,36 @@ export function summarizeByKey(
   };
 
   return { keys, totals: totalsOut, recordCount: count, maxRecords };
+}
+
+/**
+ * 启动期批量重算历史费用并原子写回。
+ *
+ * 为什么必须做：计费规则变更后，磁盘上的旧记录带着旧公式算出的金额。这些值非 null，
+ * 展示时的回填逻辑不会纠正它们 —— 只有主动重算才能修对。
+ *
+ * 只处理 costVersion 落后于当前口径的记录：同口径重启不做任何 IO，
+ * 避免大文件下每次启动都重写一遍。`compute` 由调用方注入（metrics 不反向依赖 pricing）。
+ *
+ * @returns 实际重算的条数；无变化时返回 0 且不触碰文件。
+ */
+export function recalcCosts(
+  version: number,
+  compute: (rec: UsageRecord) => number | null,
+): number {
+  let changed = 0;
+  for (let i = 0; i < count; i++) {
+    const idx = (start + i) % maxRecords;
+    const rec = ring[idx];
+    if (!rec || rec.costVersion >= version) continue;
+    ring[idx] = Object.freeze({ ...rec, costUsd: compute(rec), costVersion: version });
+    changed++;
+  }
+  if (changed === 0) return 0;
+  // 复用既有的原子压缩路径：它落盘的正是「当前 ring 的全部有效记录」，
+  // 也顺带处理了文件行数超过容量时的压缩。
+  if (persistEnabled()) compactFile();
+  return changed;
 }
 
 /** 清空（测试用）。 */

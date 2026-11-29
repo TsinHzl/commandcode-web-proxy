@@ -7,7 +7,7 @@ process.env.CC_USAGE_MAX_RECORDS = '10';
 // 单元测试不落盘：空串 = 仅内存，否则 resetUsage 会删掉仓库里的真实 data/usage.ndjson。
 // 持久化行为由 test/metrics-persist.test.ts 用临时目录单独验证。
 process.env.CC_USAGE_PERSIST_FILE = '';
-const { recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords } =
+const { recordUsage, queryRecords, summarizeByKey, resetUsage, maskApiKey, getMaxRecords, recalcCosts } =
   await import('../src/metrics.ts');
 
 test('环形缓冲达到上限后淘汰最旧记录', () => {
@@ -125,6 +125,39 @@ test('summarizeByKey 的 resolver 同样用于 key / model / totals', () => {
   assert.equal(s.keys[0].costUsd, 0.007);
   assert.equal(s.keys[0].byModel[0].costUsd, 0.007);
   assert.equal(s.totals.unpricedRequests, 0);
+});
+
+test('recalcCosts 重算落后版本的记录并写回口径版本', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'm', costUsd: 0.001 });
+  assert.equal(queryRecords({}).records[0].costVersion, 0);   // 未标注口径
+  const changed = recalcCosts(999, () => 0.5);
+  assert.equal(changed, 1);
+  const after = queryRecords({}).records[0];
+  assert.equal(after.costUsd, 0.5);
+  assert.equal(after.costVersion, 999);
+  // 同口径再跑不应产生变化（也不触发写盘）
+  assert.equal(recalcCosts(999, () => 0.9), 0);
+  assert.equal(queryRecords({}).records[0].costUsd, 0.5);
+});
+
+test('recalcCosts 对模型已下架的记录置 null，不保留错误旧值', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'gone', costUsd: 0.001 });
+  recalcCosts(999, () => null);
+  const r = queryRecords({}).records[0];
+  assert.equal(r.costUsd, null);
+  assert.equal(r.costVersion, 999);   // 版本仍推进，避免每次启动重复重算
+});
+
+test('recalcCosts 逐条独立计算，不因单条失败影响其余', () => {
+  resetUsage();
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'good', costUsd: 0.001 });
+  recordUsage({ key: 'k', outcome: 'ok', status: 200, model: 'bad', costUsd: 0.001 });
+  recalcCosts(999, (r) => (r.model === 'good' ? 0.42 : null));
+  const recs = queryRecords({}).records;
+  assert.equal(recs[0].costUsd, null);     // 最新在前：bad
+  assert.equal(recs[1].costUsd, 0.42);     // good
 });
 
 test('records 为不可变对象', () => {

@@ -9,8 +9,10 @@ import { isRetryableUpstreamError } from './errors.ts';
 import { UPSTREAM_PROXY, redactProxyUrl } from './upstream-client.ts';
 import { MODELS, fetchModels } from './models.ts';
 import { nowUnix } from './util.ts';
-import { recordUsage, maskApiKey, getMaxRecords, getPersistStatus } from './metrics.ts';
-import { estimateCostUsd, ensureCatalog } from './pricing.ts';
+import { recordUsage, maskApiKey, getMaxRecords, getPersistStatus, recalcCosts } from './metrics.ts';
+import {
+  estimateCostUsd, ensureCatalog, getLoadedCatalog, costFromCatalog, COST_MODEL_VERSION,
+} from './pricing.ts';
 import { handleWebUiRoute } from './webui/routes.ts';
 import { handleChatCompletions } from './chat/handler.ts';
 import { handleMessages } from './anthropic/handler.ts';
@@ -102,6 +104,7 @@ function attachUsageContext(req: ProxyRequest, res: http.ServerResponse, pathnam
       outputTokens: u.outputTokens,
       cachedTokens: u.cachedInputTokens,
       costUsd: estimateCostUsd(ctx.model, u, ctx.apiKey),
+    costVersion: COST_MODEL_VERSION,
       durationMs: Date.now() - ctx.startedAt,
       clientIp: clientIpOf(req),
       userAgent: req.headers['user-agent'],
@@ -211,6 +214,39 @@ const KEEPALIVE_TIMEOUT_MS = (() => {
 })();
 server.keepAliveTimeout = KEEPALIVE_TIMEOUT_MS;
 server.headersTimeout = KEEPALIVE_TIMEOUT_MS + 1000;   // Node 要求 headersTimeout > keepAliveTimeout
+
+/**
+ * 启动期重算历史费用。
+ *
+ * 计费规则变更后（COST_MODEL_VERSION +1），磁盘上的旧记录带着旧公式算出的金额。
+ * 那些值非 null，展示时的回填逻辑不会纠正 —— 只能在这里主动重算并写回。
+ * 目录拉取失败（离线 / 上游故障）时跳过：保留旧值好过把全部金额清成 null。
+ * 不阻塞 listen：目录拉取是背景任务，首个请求到达时 handler 自己也会预热。
+ */
+function recalcHistoricalCosts(): void {
+  ensureCatalog(null).then(() => {
+    const index = getLoadedCatalog();
+    if (!index) {
+      log('warn', 'Cost recalculation skipped: pricing catalog unavailable');
+      return;
+    }
+    const changed = recalcCosts(COST_MODEL_VERSION, (rec) => (
+      rec.model
+        ? costFromCatalog(index, rec.model, {
+            inputTokens: rec.inputTokens,
+            cachedInputTokens: rec.cachedTokens,
+            outputTokens: rec.outputTokens,
+          }, new Date(rec.ts))
+        : null
+    ));
+    if (changed > 0) {
+      log('info', 'Historical costs recalculated', {
+        records: changed, version: COST_MODEL_VERSION,
+      });
+    }
+  });
+}
+recalcHistoricalCosts();
 
 server.listen(CFG.port, CFG.host, () => {
   log('info', 'CC Proxy started', {

@@ -47,6 +47,15 @@ export type CatalogIndex = Map<string, CatalogEntry>;
 const RATE_SCALE = 1e6;
 const RETRY_AFTER_ERROR_MS = 60_000;
 
+/**
+ * 计费口径版本。规则（公式、分时、cacheWrite 拆分）发生任何影响金额的变化时必须 +1，
+ * 否则启动期重算会认为历史记录已是最新而跳过，旧金额永远得不到纠正。
+ * 变更历史：
+ *   1 — 初版（无分时、cacheWrite 混在 inputCost 里）
+ *   2 — 加入 DeepSeek 高峰/非高峰分时；cacheWrite 按 cacheWriteCost 单独计价
+ */
+export const COST_MODEL_VERSION = 2;
+
 // ── 高峰时段（北京时间 UTC+8）────────────────────────────────
 // 周一至周五 09:00–12:00 与 14:00–18:00。用固定 UTC 偏移而非进程本地时区：
 // 服务器 / Docker 默认 UTC，跟随本地时区会让同一请求在不同部署下算出不同费用。
@@ -213,9 +222,14 @@ export function estimateCostUsd(model: string, usage: UsageRef | null | undefine
   return catalog ? costFromCatalog(catalog.index, model, usage) : null;
 }
 
-/** 拉取/刷新模型目录（TTL 复用 CFG.modelRefreshIntervalMs，in-flight 去重，失败退避 60s）。 */
+/**
+ * 拉取/刷新模型目录（TTL 复用 CFG.modelRefreshIntervalMs，in-flight 去重，失败退避 60s）。
+ *
+ * apiKey 为 null 时仍会拉取：`/provider/v1/models?view=client` 是公开的（实测无
+ * Authorization 也返回 200），启动期重算历史费用时手里没有 key，不能因此跳过。
+ * 有 key 时带上，行为与原来一致。
+ */
 export function ensureCatalog(apiKey: string | null): Promise<void> {
-  if (!apiKey) return Promise.resolve();
   if (catalog && Date.now() - catalog.fetchedAt < CFG.modelRefreshIntervalMs) return Promise.resolve();
   if (inflight) return inflight;
   if (Date.now() - lastErrorAt < RETRY_AFTER_ERROR_MS) return Promise.resolve();
@@ -225,7 +239,8 @@ export function ensureCatalog(apiKey: string | null): Promise<void> {
     const { CC_VERSION } = await import('./version.ts');
     const res = await upstreamFetch(`${CFG.apiBase}/provider/v1/models?view=client`, {
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        // 无 key 时不带 Authorization：该端点是公开的，发 `Bearer null` 反而是脏请求
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         accept: 'application/json',
         'x-cli-environment': 'production',
         'x-command-code-version': CC_VERSION,
