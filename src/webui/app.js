@@ -9,7 +9,8 @@
   const AUTO_REFRESH_MS = 5000;
   const state = {
     view: 'logs', key: '', outcome: '', model: '', since: '',
-    offset: 0, limit: 100, auto: true, timer: null,
+    offset: 0, limit: 100, auto: false, timer: null,
+    settingsLoaded: false, settingsSaving: false,
     /** 月度统计页当前选中的月份（YYYY-MM）；空串 = 用后端返回的最新月份。 */
     month: '',
   };
@@ -32,7 +33,7 @@
   }
 
   // ── API ────────────────────────────────────────────
-  async function api(path, params = {}) {
+  async function api(path, params = {}, body) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
       if (v !== '' && v !== undefined && v !== null) qs.set(k, String(v));
@@ -40,7 +41,12 @@
     const q = qs.toString();
     const headers = {};
     if (token()) headers['x-admin-token'] = token();
-    const res = await fetch(path + (q ? `?${q}` : ''), { headers });
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path + (q ? `?${q}` : ''), {
+      headers,
+      method: body === undefined ? 'GET' : 'POST',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
     if (res.status === 401) { showAuth(); throw new Error('需要 adminToken'); }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // 鉴权通过后收起输入条：否则它会一直占着页面顶部（见 styles.css 的 [hidden] 规则）
@@ -153,14 +159,25 @@
     syncTabs();
     stopAuto();
     try {
+      let settingsError = null;
+      if (!state.settingsLoaded) {
+        try {
+          const settings = await api('/api/admin/ui/settings');
+          state.auto = settings.autoRefresh;
+          state.settingsLoaded = true;
+        } catch (error) {
+          state.auto = false;
+          settingsError = new Error(`读取自动刷新设置失败：${error.message}`);
+        }
+      }
       if (state.view === 'keys') await renderKeysPage();
       else if (state.view === 'monthly') await renderMonthlyPage();
       else await renderLogsPage();
-      showError(null);
+      showError(settingsError);
     } catch (e) {
       showError(e);
     }
-    if (state.view === 'logs' && state.auto) startAuto();
+    if (state.view === 'logs' && state.auto && !state.settingsSaving) startAuto();
   }
 
   /** hash 真正变化（含首次进入、钻取跳转）才重置分页。 */
@@ -171,7 +188,26 @@
   }
 
   // ── 使用日志页 ─────────────────────────────────────
-  function buildFilters(keys) {
+  function updateModelOptions(select, summary) {
+    const models = [...new Set(summary.keys.flatMap((k) => k.byModel.map((m) => m.model)))]
+      .filter((model) => model && model !== '(unknown)').sort();
+    const signature = JSON.stringify([models, state.model]);
+    if (select.dataset.models === signature) return;
+    select.replaceChildren(
+      el('option', { value: '', text: '全部模型' }),
+      ...models.map((model) => el('option', { value: model, text: model })),
+    );
+    // 日志淘汰后保留当前筛选条件，但不把已消失的模型作为可选项。
+    if (state.model && !models.includes(state.model)) {
+      select.append(el('option', {
+        value: state.model, text: `${state.model}（无保留日志）`, disabled: true,
+      }));
+    }
+    select.value = state.model;
+    select.dataset.models = signature;
+  }
+
+  function buildFilters(keys, summary) {
     const keySelect = el('select', {
       id: 'f-key',
       onchange: (e) => { state.key = e.target.value; state.offset = 0; refreshLogData().catch(showError); },
@@ -190,10 +226,11 @@
       el('option', { value: 'client_aborted', text: '中断', selected: state.outcome === 'client_aborted' }),
     );
 
-    const modelInput = el('input', {
-      id: 'f-model', type: 'text', placeholder: '模型名（精确匹配）', value: state.model,
-      onchange: (e) => { state.model = e.target.value.trim(); state.offset = 0; refreshLogData().catch(showError); },
+    const modelSelect = el('select', {
+      id: 'f-model',
+      onchange: (e) => { state.model = e.target.value; state.offset = 0; refreshLogData().catch(showError); },
     });
+    updateModelOptions(modelSelect, summary);
 
     const sinceInput = el('input', {
       id: 'f-since', type: 'datetime-local', value: state.since,
@@ -204,18 +241,14 @@
     });
 
     const autoBox = el('input', {
-      type: 'checkbox', checked: state.auto,
-      onchange: (e) => {
-        state.auto = e.target.checked;
-        stopAuto();
-        if (state.auto && state.view === 'logs') startAuto();
-      },
+      id: 'f-auto', type: 'checkbox', checked: state.auto, disabled: state.settingsSaving,
+      onchange: (e) => { saveAutoRefresh(e.target); },
     });
 
     return el('div', { class: 'filters' },
       el('label', {}, 'API Key', keySelect),
       el('label', {}, '结果', outcomeSelect),
-      el('label', {}, '模型', modelInput),
+      el('label', {}, '模型', modelSelect),
       el('label', {}, '起始时间', sinceInput),
       el('label', { class: 'check' }, autoBox, `自动刷新（${AUTO_REFRESH_MS / 1000}s）`),
     );
@@ -373,17 +406,22 @@
 
   /**
    * 只刷新数据区（表格 + 分页），不重建过滤栏 ——
-   * 自动刷新若整体重建 DOM，用户正在输入的模型名会被清空、焦点也会丢失。
+   * 自动刷新若整体重建 DOM，用户正在操作的筛选控件会丢失焦点。
    */
   async function refreshLogData() {
     const gen = ++reqSeq;
-    const data = await api('/api/admin/usage/records', {
-      key: state.key, outcome: state.outcome, model: state.model,
-      since: state.since, limit: state.limit, offset: state.offset,
-    });
+    const [data, summary] = await Promise.all([
+      api('/api/admin/usage/records', {
+        key: state.key, outcome: state.outcome, model: state.model,
+        since: state.since, limit: state.limit, offset: state.offset,
+      }),
+      api('/api/admin/usage/summary'),
+    ]);
     if (gen !== reqSeq) return;   // 期间已有更新的请求发出，丢弃本次结果
     const zone = $('log-zone');
     if (!zone) return;            // 已切到其它页面
+    const modelSelect = $('f-model');
+    if (modelSelect) updateModelOptions(modelSelect, summary);
     renderLogZone(zone, data);
     syncFilterChip();
     setStatus(statusLine(data));
@@ -398,7 +436,7 @@
       since: state.since, limit: state.limit, offset: state.offset,
     });
 
-    const parts = [buildFilters(keys)];
+    const parts = [buildFilters(keys, summary)];
     const chip = filterChipNode();
     if (chip) parts.push(chip);
     const zone = el('div', { id: 'log-zone' });
@@ -555,6 +593,29 @@
   }
 
   // ── 自动刷新 ───────────────────────────────────────
+  async function saveAutoRefresh(box) {
+    if (state.settingsSaving) return;
+    state.settingsSaving = true;
+    box.disabled = true;
+    stopAuto();
+    try {
+      const settings = await api('/api/admin/ui/settings', {}, { autoRefresh: box.checked });
+      state.auto = settings.autoRefresh;
+      state.settingsLoaded = true;
+    } catch (error) {
+      showError(new Error(`保存自动刷新设置失败：${error.message}`));
+    } finally {
+      state.settingsSaving = false;
+      // 保存期间可能切换了页面，更新当前控件而不是已被移除的旧节点。
+      const current = $('f-auto');
+      if (current) {
+        current.checked = state.auto;
+        current.disabled = false;
+      }
+      if (state.auto && state.view === 'logs') startAuto();
+    }
+  }
+
   function startAuto() {
     stopAuto();
     state.timer = setInterval(() => {

@@ -1,6 +1,6 @@
 /**
  * Web UI 与统计 API 路由。
- * UI 是零依赖静态资源；数据接口只读，不做任何写操作。
+ * UI 是零依赖静态资源；统计接口只读，偏好设置单独持久化。
  */
 import { readFile } from 'node:fs/promises';
 import crypto from 'node:crypto';
@@ -15,6 +15,7 @@ import {
 } from '../metrics.ts';
 import { costFromCatalog, getLoadedCatalog } from '../pricing.ts';
 import type { CostResolver } from '../metrics.ts';
+import { handleUiSettings } from './settings.ts';
 
 /**
  * 构造费用解析器：优先用落库时的 costUsd，为 null 时按**记录自身时刻**用当前目录重算。
@@ -128,6 +129,12 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
       return true;
     }
     await serveStatic(res, staticEntry);
+    return true;
+  }
+
+  if (pathname === '/api/admin/ui/settings') {
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
+    await handleUiSettings(req, res);
     return true;
   }
 
