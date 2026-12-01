@@ -1,0 +1,25 @@
+src/webui/app.js
+  6d74f644a1dc0194 99,103-109,279
+src/webui/styles.css
+  6d74f644a1dc0194 200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "e409880ce265dbb597b5bd6bf1652a1f21daee2f",
+  "prompts": {
+    "6d74f644a1dc0194": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d196410d-5ef4-43de-8362-2136e0b56012",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 4,
+      "accepted_lines": 10,
+      "overriden_lines": 0
+    }
+  }
+}
