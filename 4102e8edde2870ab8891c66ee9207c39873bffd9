@@ -1,0 +1,29 @@
+test/webui-settings.test.ts
+  028212f86886b0a2 1-117
+src/webui/app.js
+  028212f86886b0a2 12-13,36,44-49,162-172,176,180,191-210,229-231,233,244-245,251,409,413-419,423-424,439,596-618
+src/webui/settings.ts
+  028212f86886b0a2 1-103
+src/webui/routes.ts
+  028212f86886b0a2 3,18,135-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "4102e8edde2870ab8891c66ee9207c39873bffd9",
+  "prompts": {
+    "028212f86886b0a2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae1c44e5-8b51-4ad2-92a1-57edd58fff01",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 314,
+      "total_deletions": 26,
+      "accepted_lines": 311,
+      "overriden_lines": 0
+    }
+  }
+}
