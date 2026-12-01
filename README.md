@@ -11,6 +11,92 @@ Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方运�
 
 或直接运行：`npm start`（等价于 `node src/index.ts`）。
 
+## 接入使用（Base URL 与 API Key）
+
+代理本身不保存任何密钥：API Key 由客户端**逐请求**携带，代理只校验格式后透传给上游。
+Key 必须是 Command Code 的 `user_` 开头形态（如 `user_ab12cd34`），`sk-...` 等其他形态一律返回 401。
+
+| 客户端协议 | Base URL | Key 传递方式 |
+|---|---|---|
+| OpenAI Chat Completions | `http://127.0.0.1:3050/v1` | `Authorization: Bearer user_xxx` |
+| OpenAI Responses | `http://127.0.0.1:3050/v1` | `Authorization: Bearer user_xxx` |
+| Anthropic Messages | `http://127.0.0.1:3050` | `x-api-key: user_xxx` 或 `Authorization: Bearer user_xxx` |
+
+> OpenAI SDK 的 `base_url` 要带 `/v1`；Anthropic SDK 的 `base_url` **不带** `/v1`（SDK 自己拼 `/v1/messages`）。
+
+### 先确认代理可用
+
+```bash
+curl -s http://127.0.0.1:3050/health                                         # 返回 OK
+curl -s http://127.0.0.1:3050/v1/models -H "Authorization: Bearer user_xxx"  # 模型列表
+```
+
+### OpenAI SDK
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:3050/v1", api_key="user_xxxxxxxx")
+resp = client.chat.completions.create(
+    model="deepseek/deepseek-v4-flash",
+    messages=[{"role": "user", "content": "你好"}],
+)
+print(resp.choices[0].message.content)
+```
+
+```ts
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "http://127.0.0.1:3050/v1", apiKey: "user_xxxxxxxx" });
+```
+
+### Anthropic SDK
+
+```python
+from anthropic import Anthropic
+
+client = Anthropic(base_url="http://127.0.0.1:3050", api_key="user_xxxxxxxx")  # 不带 /v1
+msg = client.messages.create(
+    model="claude-sonnet-4-6",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "你好"}],
+)
+print(msg.content)
+```
+
+### curl
+
+```bash
+# OpenAI Chat
+curl -s http://127.0.0.1:3050/v1/chat/completions \
+  -H "Authorization: Bearer user_xxx" -H "Content-Type: application/json" \
+  -d '{"model":"deepseek/deepseek-v4-flash","messages":[{"role":"user","content":"你好"}],"stream":true}'
+
+# Anthropic Messages
+curl -s http://127.0.0.1:3050/v1/messages \
+  -H "x-api-key: user_xxx" -H "Content-Type: application/json" \
+  -d '{"model":"claude-sonnet-4-6","max_tokens":1024,"messages":[{"role":"user","content":"你好"}]}'
+
+# OpenAI Responses
+curl -s http://127.0.0.1:3050/v1/responses \
+  -H "Authorization: Bearer user_xxx" -H "Content-Type: application/json" \
+  -d '{"model":"gpt-5.5","input":"你好"}'
+```
+
+### 常见 CLI / 客户端
+
+- **Claude Code**：`ANTHROPIC_BASE_URL=http://127.0.0.1:3050`、`ANTHROPIC_AUTH_TOKEN=user_xxx`
+- **Codex CLI**：在 `~/.codex/config.toml` 配自定义 provider，`base_url = "http://127.0.0.1:3050/v1"`、`wire_api = "responses"`，`env_key` 指向存 `user_xxx` 的环境变量
+- **Cherry Studio / NextChat / LobeChat 等 GUI**：选「OpenAI 兼容」，API 地址填 `http://127.0.0.1:3050/v1`，密钥填 `user_xxx`；要用 Anthropic 协议则选 Anthropic 类型、地址填 `http://127.0.0.1:3050`
+
+### 注意事项
+
+- 代理不存 key：`config.json` 的 `apiKey` 字段不参与请求，仅用于启动日志提示；换 key 不需要重启。
+- 实际模型由请求体 `model` 决定，可用值以 `/v1/models` 为准（带 key 时从 Provider 拉取，失败回退内置清单）。
+- `/v1/responses` 无状态：不支持 `previous_response_id` / `store`，每轮都要发完整会话。
+- 每个 key 首次请求会额外做一次设备指纹 / lifecycle 预请求，首字延迟略高属正常。
+- 对外网暴露时务必设置 `CC_ADMIN_TOKEN`，并建议前置反向代理做并发 / 限流控制。
+
 ## 接口
 
 | 路径 | 说明 |
@@ -21,7 +107,7 @@ Command Code → OpenAI / Anthropic / Responses 兼容代理，零第三方运�
 | `GET /v1/models` | 模型列表 |
 | `GET /health` | 探活 |
 
-API Key 由客户端逐请求携带：`Authorization: Bearer <key>` 或 `x-api-key: <key>`。
+API Key 由客户端逐请求携带，格式与接入方式见上文「接入使用」。
 
 ## Web UI
 
