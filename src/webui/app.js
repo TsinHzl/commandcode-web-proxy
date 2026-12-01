@@ -96,12 +96,17 @@
    */
   const fmtTotalTokens = (o) => fmtInt(Number(o.inputTokens || 0) + Number(o.outputTokens || 0));
 
-  /** 费用单元格：金额 + 未定价条数。 */
+  /** 费用单元格：badge 样式（与结果列一致），金额 + 未定价条数。 */
   const fmtCostCell = (cost, unpriced) => el('td', {
     class: 'num',
     title: '按模型目录定价估算，非账单扣费',
-    text: fmtCost(cost) + (unpriced ? ` (${fmtInt(unpriced)} 未定价)` : ''),
-  });
+  }, costBadge(cost) + (unpriced ? ` (${fmtInt(unpriced)} 未定价)` : ''));
+
+  /** 费用 badge：与结果列 badge 同款胶囊样式，让费用列一眼可辨。 */
+  function costBadge(cost) {
+    const text = typeof cost === 'number' ? `$${cost < 0.01 ? cost.toFixed(6) : cost.toFixed(4)}` : '-';
+    return el('span', { class: 'badge cost', text });
+  }
 
   function outcomeBadge(outcome) {
     const map = {
@@ -271,7 +276,7 @@
       el('td', { class: 'num', text: fmtInt(r.inputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.outputTokens) }),
       el('td', { class: 'num', text: fmtInt(r.cachedTokens) }),
-      el('td', { class: 'num', title: '按模型目录定价估算，非账单扣费；DeepSeek 系列已按北京时间高峰/非高峰计费', text: fmtCost(r.costUsd) }),
+      el('td', { class: 'num', title: '按模型目录定价估算，非账单扣费；DeepSeek 系列已按北京时间高峰/非高峰计费' }, costBadge(r.costUsd)),
       el('td', { class: 'num', text: fmtMs(r.durationMs) }),
       el('td', { class: 'mono', text: r.clientIp || '-' }),
       el('td', { class: 'truncate', title: r.userAgent || '', text: r.userAgent || '-' }),

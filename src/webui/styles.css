@@ -197,6 +197,7 @@ td.truncate { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .badge.fail { color: var(--fail); background: color-mix(in srgb, var(--fail) 14%, transparent); }
 .badge.abort { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.badge.cost { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); font-variant-numeric: tabular-nums; }
 
 .empty { padding: 32px; text-align: center; color: var(--muted); }
 
