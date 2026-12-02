@@ -1,0 +1,23 @@
+src/webui/app.js
+  856475aabd62bc7a 355-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "03b9a03223ae1498e5013cba8039f9503b0ce15b",
+  "prompts": {
+    "856475aabd62bc7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83d38e50-d9d6-44b5-b2dc-08e1e836f32c",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}
