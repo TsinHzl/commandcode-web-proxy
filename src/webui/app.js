@@ -330,7 +330,6 @@
     ));
 
     return el('div', { class: 'pager' },
-      el('span', { class: 'pager-total', text: `共 ${fmtInt(total)} 条记录` }),
       el('span', { class: 'page-nav' },
         el('button', {
           type: 'button', class: 'page-arrow', 'aria-label': '上一页',
@@ -353,7 +352,8 @@
     zone.replaceChildren(
       el('div', { class: 'filter-chip', id: 'cost-chip' },
         `当前筛选合计费用：${fmtCost(s.costUsd)}${fmtUnpriced(s.unpricedRecords)}`,
-        ` · 总 Tokens：${fmtTotalTokens(s)}`),
+        ` · 总 Tokens：${fmtTotalTokens(s)}`,
+        ` · 共 ${fmtInt(data.total)} 条记录`),
       data.records.length ? logTable(data.records) : el('div', { class: 'table-wrap empty', text: '暂无使用记录' }),
       pager(data.total),
     );
