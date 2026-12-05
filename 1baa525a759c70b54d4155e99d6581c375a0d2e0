@@ -1,0 +1,36 @@
+src/webui/export.ts
+  856475aabd62bc7a 5-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "1baa525a759c70b54d4155e99d6581c375a0d2e0",
+  "prompts": {
+    "856475aabd62bc7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83d38e50-d9d6-44b5-b2dc-08e1e836f32c",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 2,
+      "accepted_lines": 4,
+      "overriden_lines": 0
+    },
+    "fdc3865c8e0584d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6fcd4a5e-329f-4a2a-859f-1b8e17d7546e",
+        "model": "glm-5.4"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 86,
+      "total_deletions": 0,
+      "accepted_lines": 86,
+      "overriden_lines": 0
+    }
+  }
+}
