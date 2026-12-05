@@ -256,6 +256,10 @@
       el('label', {}, '模型', modelSelect),
       el('label', {}, '起始时间', sinceInput),
       el('label', { class: 'check' }, autoBox, `自动刷新（${AUTO_REFRESH_MS / 1000}s）`),
+      el('button', {
+        type: 'button', class: 'export', title: '下载当前筛选条件下的全部记录（CSV，不分页）',
+        onclick: (e) => exportCsv(e.currentTarget).catch(showError),
+      }, '下载 CSV'),
     );
   }
 
@@ -409,6 +413,11 @@
   // 请求世代号：后发请求的结果才允许落地，避免连点筛选时旧响应覆盖新结果
   let reqSeq = 0;
 
+  /** 日志页统一的筛选参数：表格与 CSV 导出必须用同一组条件，否则导出内容与页面对不上。 */
+  function logFilterParams() {
+    return { key: state.key, outcome: state.outcome, model: state.model, since: state.since };
+  }
+
   /**
    * 只刷新数据区（表格 + 分页），不重建过滤栏 ——
    * 自动刷新若整体重建 DOM，用户正在操作的筛选控件会丢失焦点。
@@ -416,10 +425,7 @@
   async function refreshLogData() {
     const gen = ++reqSeq;
     const [data, summary] = await Promise.all([
-      api('/api/admin/usage/records', {
-        key: state.key, outcome: state.outcome, model: state.model,
-        since: state.since, limit: state.limit, offset: state.offset,
-      }),
+      api('/api/admin/usage/records', { ...logFilterParams(), limit: state.limit, offset: state.offset }),
       api('/api/admin/usage/summary'),
     ]);
     if (gen !== reqSeq) return;   // 期间已有更新的请求发出，丢弃本次结果
@@ -436,10 +442,7 @@
     const view = $('view');
     const summary = await api('/api/admin/usage/summary');
     const keys = summary.keys.map((k) => k.key);
-    const data = await api('/api/admin/usage/records', {
-      key: state.key, outcome: state.outcome, model: state.model,
-      since: state.since, limit: state.limit, offset: state.offset,
-    });
+    const data = await api('/api/admin/usage/records', { ...logFilterParams(), limit: state.limit, offset: state.offset });
 
     const parts = [buildFilters(keys, summary)];
     const chip = filterChipNode();
@@ -449,6 +452,34 @@
     parts.push(zone);
     view.replaceChildren(...parts);
     setStatus(statusLine(data));
+  }
+
+  /**
+   * 下载当前筛选范围内的全部记录（CSV，不分页）。
+   * 不能复用 api()：它按 JSON 解析；token 只走请求头，所以也不能用 <a href> 直接触发下载。
+   */
+  async function exportCsv(btn) {
+    btn.disabled = true;
+    try {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(logFilterParams())) if (v) qs.set(k, v);
+      const headers = {};
+      if (token()) headers['x-admin-token'] = token();
+      const res = await fetch(`/api/admin/usage/export?${qs}`, { headers });
+      if (res.status === 401) { showAuth(); throw new Error('需要 adminToken'); }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const name = res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'usage-logs.csv';
+      const url = URL.createObjectURL(await res.blob());
+      // 部分浏览器要求锚点已挂载才触发下载
+      const a = el('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      // click 后浏览器才异步读取 blob，立即 revoke 会中断下载
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // ── API Key 统计页 ─────────────────────────────────

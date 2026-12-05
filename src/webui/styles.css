@@ -163,6 +163,8 @@ main { padding: 16px 20px 40px; }
 }
 .filters .check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 6px; }
 .filters .check input { min-width: 0; }
+/* 导出按钮靠筛选栏右端：它是操作而不是筛选项，不与下拉框混排 */
+.filters .export { margin-left: auto; }
 
 .filter-chip {
   display: inline-flex;

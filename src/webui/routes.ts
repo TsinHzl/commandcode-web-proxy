@@ -16,6 +16,7 @@ import {
 import { costFromCatalog, getLoadedCatalog } from '../pricing.ts';
 import type { CostResolver } from '../metrics.ts';
 import { handleUiSettings } from './settings.ts';
+import { recordsToCsv, sendCsv } from './export.ts';
 
 /**
  * 构造费用解析器：优先用落库时的 costUsd，为 null 时按**记录自身时刻**用当前目录重算。
@@ -195,6 +196,13 @@ export async function handleWebUiRoute(req: ProxyRequest, res: http.ServerRespon
       recordCount: getRecordCount(),
       persist: getPersistStatus(),
     });
+    return true;
+  }
+
+  if (pathname === '/api/admin/usage/export') {
+    if (!isAuthorized(req)) { unauthorized(res); return true; }
+    // 不分页：parseFilters 解析出的 limit / offset 不会被 matches 读取，导出覆盖筛选范围内的全部留存记录
+    sendCsv(res, recordsToCsv(parseFilters(url), makeCostResolver()));
     return true;
   }
 

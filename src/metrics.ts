@@ -484,6 +484,22 @@ export function queryRecords(filters: UsageFilters = {}, costOf?: CostResolver):
   return { total, limit, offset, records, summary };
 }
 
+/**
+ * 按「最新在前」遍历**全部**匹配项（不分页、不物化），供 CSV 导出使用。
+ * 费用回填与 queryRecords 同口径：costOf 缺省时直接用记录自带的 costUsd；回填值经第二个参数交给回调，不复制记录。
+ */
+export function forEachMatch(
+  filters: UsageFilters,
+  costOf: CostResolver | undefined,
+  fn: (rec: UsageRecord, cost: number | null) => void,
+): void {
+  const resolve = costOf || ((r: UsageRecord) => r.costUsd);
+  forEachNewestFirst((rec) => {
+    if (!matches(rec, filters)) return;
+    fn(rec, resolve(rec));
+  });
+}
+
 function clampInt(v: number | string | undefined, fallback: number, min: number, max: number): number {
   const n = Number.parseInt(String(v ?? ''), 10);
   if (!Number.isFinite(n)) return fallback;
