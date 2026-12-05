@@ -9,21 +9,23 @@
   --fail: #c02626;
   --warn: #b45309;
   --row-hover: #f0f4ff;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14161a;
-    --panel: #1b1e24;
-    --border: #2c313a;
-    --text: #e6e8eb;
-    --muted: #9aa3af;
-    --accent: #6c9bff;
-    --ok: #4ade80;
-    --fail: #f87171;
-    --warn: #fbbf24;
-    --row-hover: #232936;
-  }
+/* 暗色由 <head> 内联脚本按「手动选择 > 系统偏好」写入 data-theme，首帧前生效、不闪白。
+   color-scheme 让 select / 时间选择器 / 滚动条等原生控件一起变暗。 */
+:root[data-theme='dark'] {
+  --bg: #14161a;
+  --panel: #1b1e24;
+  --border: #2c313a;
+  --text: #e6e8eb;
+  --muted: #9aa3af;
+  --accent: #6c9bff;
+  --ok: #4ade80;
+  --fail: #f87171;
+  --warn: #fbbf24;
+  --row-hover: #232936;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -93,6 +95,12 @@ button:disabled { opacity: .45; cursor: default; }
   color: var(--muted);
 }
 .icon-link:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 明暗切换按钮：复用 .icon-link 的尺寸与描边，只重置 button 的默认内边距 */
+.icon-btn { padding: 0; cursor: pointer; }
+/* 亮色显示月亮（点过去是暗色），暗色显示太阳 */
+:root:not([data-theme='dark']) .icon-sun { display: none; }
+:root[data-theme='dark'] .icon-moon { display: none; }
 
 .auth-bar {
   display: flex;

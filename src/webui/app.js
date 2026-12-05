@@ -6,6 +6,7 @@
   'use strict';
 
   const TOKEN_KEY = 'ccProxyAdminToken';
+  const THEME_KEY = 'ccProxyTheme';
   const AUTO_REFRESH_MS = 5000;
   const state = {
     view: 'logs', key: '', outcome: '', model: '', since: '',
@@ -668,6 +669,15 @@
   // ── 启动 ───────────────────────────────────────────
   function boot() {
     initToken();
+    // 初始主题已由 <head> 内联脚本写入 data-theme（手动选择优先，否则跟随系统），这里只同步按钮状态
+    const themeBtn = $('theme-btn');
+    themeBtn.setAttribute('aria-pressed', String(document.documentElement.dataset.theme === 'dark'));
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem(THEME_KEY, next);
+      themeBtn.setAttribute('aria-pressed', String(next === 'dark'));
+    });
     $('refresh-btn').addEventListener('click', () => renderCurrentView());
     $('token-save').addEventListener('click', () => {
       const v = $('token-input').value.trim();

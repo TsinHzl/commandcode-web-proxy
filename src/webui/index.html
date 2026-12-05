@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CommandCode Web Proxy · 使用统计</title>
 <link rel="stylesheet" href="/ui/styles.css">
+<script>
+// 首帧前定下主题，避免暗色用户刷新时闪一下白屏：优先用手动选择，否则跟随系统偏好
+(function () {
+  var theme = localStorage.getItem('ccProxyTheme')
+    || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
 </head>
 <body>
 <header class="topbar">
@@ -16,6 +24,19 @@
   </nav>
   <div class="actions">
     <span id="status-line" class="status-line"></span>
+    <button id="theme-btn" type="button" class="icon-link icon-btn" aria-pressed="false"
+            aria-label="切换明暗模式" title="切换明暗模式">
+      <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+      </svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/>
+        <path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>
+        <path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+      </svg>
+    </button>
     <a class="icon-link" href="https://github.com/TsinHzl/commandcode-web-proxy"
        target="_blank" rel="noopener noreferrer" title="GitHub 仓库" aria-label="GitHub 仓库">
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
