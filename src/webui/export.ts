@@ -2,8 +2,10 @@
  * 使用日志 CSV 导出（借鉴 kiro2cc-proxy 的 usage/export.rs）。
  *
  * 与分页接口的差异：不分页，导出筛选范围内仍留存于环形缓冲的全部记录（上限即 usageMaxRecords）。
- * 整份文本先在内存拼好再写出：默认 20 万条 × 约 250B ≈ 50MB，是管理员手动触发的低频操作，
- * 不值得为它引入分块流式写出的复杂度。
+ * 整份文本在内存同步拼好再写出，不走分块流式：那会引入「遍历期间环形缓冲被并发改写」的游标一致性问题
+ * 与 waitDrain 背压处理。代价要写准（默认 20 万条实测）：UTF-8 文本约 35MB，但行数组与 join 结果都是
+ * V8 two-byte 字符串（脱敏 key 必含 `…`），堆峰值 +170MB 左右；事件循环阻塞约 0.4~0.5s，期间在途流式转发停摆。
+ * 管理员手动触发的低频操作，这个代价可接受；usageMaxRecords 调到 100 万时按 ×5 放大，调大前先掂量。
  */
 import type http from 'node:http';
 import { forEachMatch } from '../metrics.ts';
