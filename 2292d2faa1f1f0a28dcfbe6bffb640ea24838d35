@@ -1,0 +1,33 @@
+src/webui/app.js
+  856475aabd62bc7a 259-262,416-420,428,445,457-482
+src/webui/styles.css
+  856475aabd62bc7a 166-167
+test/webui-export.test.ts
+  856475aabd62bc7a 1-111
+src/webui/export.ts
+  856475aabd62bc7a 1-91
+src/webui/routes.ts
+  856475aabd62bc7a 19,202-208
+src/metrics.ts
+  856475aabd62bc7a 487-502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.20",
+  "base_commit_sha": "2292d2faa1f1f0a28dcfbe6bffb640ea24838d35",
+  "prompts": {
+    "856475aabd62bc7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83d38e50-d9d6-44b5-b2dc-08e1e836f32c",
+        "model": "deepseek_for_coding"
+      },
+      "human_author": "TsinHzl <tsinhzl@icloud.com>",
+      "messages": [],
+      "total_additions": 269,
+      "total_deletions": 10,
+      "accepted_lines": 267,
+      "overriden_lines": 0
+    }
+  }
+}
